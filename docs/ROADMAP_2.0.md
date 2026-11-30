@@ -1,0 +1,109 @@
+# SpecPilot 2.0 — Industrial roadmap
+
+**Product:** SLO-aware, cost-efficient LLM serving infrastructure for AI Coding, Agent and RAG workloads.  
+**Development model:** cloud-first software engineering; real GPU validation on RTX 5090 D or a trusted GPU runner.  
+**Target duration:** 8–10 weeks, gated by evidence rather than calendar dates.
+
+## Product outcome
+
+A deployable OpenAI-compatible inference service that:
+1. accepts interactive, coding-agent, RAG and batch requests;
+2. enforces bounded admission, deadlines, cancellation and tenant quotas;
+3. uses SGLang as the execution engine rather than reimplementing its scheduler;
+4. measures end-to-end and per-round costs with explicit attribution;
+5. selects only verified speculative actions under SLO and memory constraints;
+6. exposes service, GPU, cache and policy telemetry;
+7. reproduces comparisons against tuned native SGLang and a pinned vLLM baseline.
+
+A single RTX 5090 demonstrates production engineering practices in a reproducible single-node deployment; it does not prove multi-node production scale.
+
+## Ownership boundary
+
+| Area | Upstream reuse | SpecPilot-owned contribution |
+|---|---|---|
+| Model architecture, MTP/EAGLE/DFlash | Qwen and algorithm authors | adapters, compatibility gates, action contracts, measurement |
+| Continuous batching, RadixAttention, CUDA Graph | SGLang | workload-aware integration and validation |
+| KV/GDN state implementation | SGLang/model runtime | resource accounting, admission budget, telemetry |
+| GPU kernels | CUDA, FlashInfer, Triton, SGLang | profiler-driven measured hotspot optimization |
+| Serving API | SGLang OpenAI-compatible API | gateway, tenant controls, SLO admission, experiment control |
+| Benchmarking | AIPerf and serving tools | reproducible workloads, paired comparison, regression gates |
+
+Do not describe upstream functionality as original SpecPilot work.
+
+## Milestones
+
+### M0 — Source of truth (1–2 days)
+- Preserve imported v0.5.0 commit `bbc1806` and tag `v0.5.0-imported`.
+- Confirm dedicated GitHub repository; do not rewrite imported history.
+- Add branch protection, PR template and CI.
+- Gate: repository URL, baseline tag, clean default branch, CI green.
+
+### M1 — Model/runtime compatibility (Week 1)
+- Freeze SGLang release and exact commit.
+- Keep v0.5.22 as legacy reproduction profile.
+- Candidate model: `nvidia/Qwen3.8-27B-NVFP4`, immutable revision recorded in manifest.
+- First method: target-only, then in-checkpoint MTP via documented EAGLE/NEXTN path.
+- DSpark and DFlash2 are separate profiles; their block size is not EAGLE depth.
+- Resolve dependencies in an isolated environment; no weights in CPU CI.
+- Gate: resolver passes, snapshot verified, target-only and MTP smoke pass on SM120 with logs and memory evidence.
+
+### M2 — Runtime observability (Week 2)
+- Define request/round/attempt IDs and schema version.
+- Separate queue, prefill, decode, draft, verify, draft-extend and end-to-end latency.
+- Attribute accepted versus committed tokens correctly, including EOS/stop.
+- Record batch/context/KV/GDN/graph/action state and environment fingerprint.
+- Avoid unnecessary CUDA synchronization; quantify telemetry overhead.
+- Gate: schema, attribution, trace replay and overhead tests pass.
+
+### M3 — Cost data and prediction (Weeks 3–4)
+- Workloads: interactive chat, coding-agent turns, RAG, batch, long-context and bursts.
+- Split by conversation/source/template group to prevent leakage.
+- Collect labels only for actions actually executed.
+- Baselines: lookup table, Ridge, gradient-boosted trees; MLP only if it improves policy outcomes.
+- Evaluate latency error, committed-token error, calibration, uncertainty and policy regret.
+- Gate: reproducible manifest, provenance and fixed train/validation/test.
+
+### M4 — Safe adaptive policy (Week 4–5)
+- Explicit action contract per algorithm; EAGLE/MTP steps, DFlash block size and DSpark gamma are not interchangeable.
+- Start in shadow mode; active decisions only for validated actions.
+- Add support-domain checks, uncertainty, hysteresis, dwell time, fallback and policy versioning.
+- Gate: no invalid runtime transition; correctness and fallback pass; decisions traceable.
+
+### M5 — SLO admission and resource accounting (Weeks 5–6)
+- Separate gateway admission from SGLang continuous batching.
+- Bounded queues, deadlines, cancellation, tenant limits and overload responses.
+- Account for KV and hybrid GDN/SSM pools.
+- Evaluate prefix reuse and HiCache after basic accounting.
+- Gate: bounded memory, cancellation releases resources, fairness/SLO measured.
+
+### M6 — GPU profiling and targeted kernel work (Weeks 6–7)
+- Profile realistic traces with Nsight Systems/Compute and PyTorch profiler.
+- Identify one material bottleneck.
+- Implement CUDA/Triton optimization only when profiling justifies it.
+- Gate: correctness, microbenchmark and end-to-end paired evidence.
+
+### M7 — Deployable serving platform (Weeks 7–8)
+- SGLang OpenAI-compatible API plus SpecPilot gateway/control plane.
+- Authentication, tenant quotas, rate limits, deadlines, cancellation, health/readiness, config versioning and rollback.
+- Prometheus, Grafana, structured logs and OpenTelemetry.
+- Gate: clean deployment, API integration, failure injection, recovery and 2-hour soak.
+
+### M8 — Real workloads and evaluation (Weeks 8–9)
+- Integrate one AI Coding/Agent app and one RAG workload.
+- Compare tuned native SGLang, target-only, fixed speculative action and native adaptive.
+- Optional vLLM comparison on matched hardware/workload; label cross-engine differences.
+- Report p50/p95/p99, TTFT, TPOT/ITL, goodput, committed tokens/s, memory, failures and cost per committed token.
+- Gate: planned requests accounted for; five independent core runs; raw traces/configs retained.
+
+### M9 — Release and portfolio (Weeks 9–10)
+- Architecture, algorithm, deployment, benchmark protocol, limitations and reproduction docs.
+- Docker deployment and scripts.
+- Publish positive and negative findings.
+- Demo and resume bullets contain measured results only.
+- Gate: fresh-clone reproduction, CI green, verified release and accurate contribution attribution.
+
+## Release acceptance
+
+Correctness/lifecycle gates; bounded queues; reproducible deployment and rollback; raw traces and environment manifest; tuned baselines; repeated comparisons; measured SLO goodput and cost per committed token; limitations documented.
+
+Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achieved results. Do not hide negative outcomes.
