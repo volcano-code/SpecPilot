@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "snapshot_date": "2026-11-28",
+  "status": "candidate_not_locally_validated",
+  "engine": {
+    "repo": "sgl-project/sglang",
+    "tag": "v0.5.23",
+    "commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+    "cuda_image": "lmsysorg/sglang:v0.5.23",
+    "python": ">=3.11",
+    "torch": "2.14.1",
+    "transformers": "5.19.0",
+    "tokenizers": "0.23.2",
+    "cuda_python": ">=13.0",
+    "flashinfer_python_cu13": "0.7.2",
+    "sglang_kernel": "0.4.10"
+  },
+  "primary_model": {
+    "repo": "nvidia/Qwen3.8-27B-NVFP4",
+    "revision": "482ca0f3832238542f8f5295dde86b5f22711d80",
+    "license": "Apache-2.0",
+    "repository_size": "21.9 GB",
+    "quantization": "mixed NVFP4/FP8",
+    "gpu_target": "RTX 5090 D 32GB / SM120",
+    "first_method": "target-only then in-checkpoint MTP"
+  },
+  "methods": {
+    "mtp": {
+      "algorithm": "EAGLE",
+      "num_steps": 3,
+      "topk": 1,
+      "num_draft_tokens": 4
+    },
+    "dspark": {
+      "draft_repo": "RadixArk/Qwen3.8-27B-DSpark",
+      "separate_profile": true
+    },
+    "dflash2": {
+      "draft_repo": "incoai/Qwen3.8-27B-DFlash2",
+      "num_draft_tokens": 8,
+      "separate_profile": true
+    }
+  },
+  "legacy": {
+    "engine": "SGLang v0.5.22",
+    "model": "Qwen3-8B + EAGLE3",
+    "patch_policy": "preserve; never apply to newer SGLang"
+  },
+  "validation": {
+    "dependency_resolution": "pending",
+    "model_download": "pending",
+    "gpu_smoke": "pending"
+  }
+}
