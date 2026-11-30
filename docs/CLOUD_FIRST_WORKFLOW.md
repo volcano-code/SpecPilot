@@ -1,0 +1,41 @@
+# Cloud-first engineering workflow
+
+## Source of truth
+GitHub is canonical. Local `/data/SpecPilot_Development/SpecPilot` is a hardware-validation checkout, not a divergent long-lived source copy.
+
+## Runner allocation
+| Work | Environment |
+|---|---|
+| Python unit tests, lint, package build | GitHub-hosted Actions |
+| Source reading, code changes, PR review | Cloud development / GitHub PR |
+| CUDA compilation without device execution | suitable build runner/container |
+| CUDA kernel, SM120, CUDA Graph, NVFP4, FlashInfer execution | trusted RTX 5090 D or rented GPU runner |
+| Large model download and benchmark | explicitly budgeted GPU machine, never ordinary PR CI |
+
+GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner must be verified for exact hardware before relying on it.
+
+## Branch and PR policy
+- `main`: releasable baseline.
+- `research/phase1-cloud`: engine compatibility and Phase 1.
+- `feat/<area>`: isolated implementation.
+- PRs include design, tests, compatibility scope, rollback and benchmark impact.
+- Never rewrite imported v0.5.0 history.
+- Pin upstream engine tag, commit, source hashes and patch hashes.
+- Never apply v0.5.22 patch to newer SGLang.
+
+## CI security
+- CPU CI uses GitHub-hosted runners.
+- GPU workflow is manual and uses dedicated `specpilot-gpu` self-hosted label.
+- Never use `pull_request_target` to execute untrusted PR code on a privileged runner.
+- Self-hosted GPU runners are isolated, have no production secrets and accept trusted branches only.
+- Do not mount personal home directories or model credentials into untrusted jobs.
+
+## Artifact policy
+- No model weights or credentials in Git.
+- No personal prompts in telemetry by default.
+- Large model snapshots use immutable revisions and hashes.
+- CPU fixtures are never called GPU measurements.
+- GPU reports record GPU, driver, CUDA, engine commit, model revision, quantization, backend, graph settings, memory and workload trace hash.
+
+## Development loop
+Feature branch -> code + CPU tests -> PR -> hosted CI -> review -> trusted GPU gate if needed -> merge -> release.
