@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "sglang_version": "0.5.22",
+  "mode": "noop",
+  "timing": "none",
+  "run_id": "noop-test-r1",
+  "output_dir": "../runs/noop-test-r1/capture",
+  "split": "test",
+  "start_paused": true
+}

@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "sglang_version": "0.5.22",
+  "mode": "collect",
+  "timing": "cuda_sync",
+  "run_id": "collect-s1-train-r1",
+  "output_dir": "../runs/collect-s1-train-r1/capture",
+  "split": "train",
+  "fixed_step": 1,
+  "start_paused": true
+}

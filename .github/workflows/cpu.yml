@@ -1,0 +1,126 @@
+name: CPU contracts
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cpu-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  unittest:
+    name: Python ${{ matrix.python }} software contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12']
+    env:
+      SPECPILOT_CI_ROOT: ci-results/python-${{ matrix.python }}
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Record this workflow execution
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ["SPECPILOT_CI_ROOT"])
+          root.mkdir(parents=True, exist_ok=False)
+          context = {key: os.environ.get(key) for key in (
+              "GITHUB_REPOSITORY", "GITHUB_SHA", "GITHUB_REF", "GITHUB_RUN_ID",
+              "GITHUB_RUN_ATTEMPT", "RUNNER_OS", "RUNNER_ARCH")}
+          context.update(executed_in_github_actions=True, gpu_model_executed=False,
+                         performance_claims_allowed=False, scope="CPU software fixtures")
+          (root / "execution_context.json").write_text(json.dumps(context, indent=2) + "\n")
+          PY
+      - name: Install CPU dependencies
+        id: dependencies
+        run: |
+          python -m pip install -e '.[learning]' 'setuptools>=68' wheel
+          python -m pip freeze > "$SPECPILOT_CI_ROOT/python-packages.txt"
+      - name: Validate candidate compatibility contracts (no runtime execution)
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python -m specpilot compatibility validate \
+            --manifest configs/phase1_compatibility_manifest.json \
+            --output "$SPECPILOT_CI_ROOT/compatibility-target.json"
+          python -m specpilot compatibility validate \
+            --manifest configs/phase1_mtp_manifest.json \
+            --output "$SPECPILOT_CI_ROOT/compatibility-mtp.json"
+      - name: Full CPU and localhost regression
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python scripts/validate.py --output-dir "$SPECPILOT_CI_ROOT"
+      - name: CLI contracts
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: python scripts/validate_cli.py --output-dir "$SPECPILOT_CI_ROOT"
+      - name: Cloud preparation and blocked-host contracts
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python scripts/validate_cloud.py \
+            --report "$SPECPILOT_CI_ROOT/cloud_validation.json" \
+            --output-dir "$SPECPILOT_CI_ROOT/cloud_validation_artifacts"
+      - name: Retain explicit software fixture lifecycle
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' && matrix.python == '3.12' }}
+        run: |
+          python scripts/validate_experiment.py \
+            --output "$SPECPILOT_CI_ROOT/experiment_validation.json" \
+            --artifacts "$SPECPILOT_CI_ROOT/experiment_validation_artifacts"
+      - name: Build and verify the installed wheel
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python - <<'PY'
+          import json, os, shutil, subprocess, sys
+          from pathlib import Path
+          report = Path("reports/packaging.json")
+          # A checked-in report is historical evidence; never upload it as this run.
+          report.unlink(missing_ok=True)
+          completed = subprocess.run([sys.executable, "scripts/validate_package.py"], check=False)
+          destination = Path(os.environ["SPECPILOT_CI_ROOT"])
+          if report.is_file():
+              shutil.copyfile(report, destination / report.name)
+              result = json.loads(report.read_text())
+              if result.get("passed") is True:
+                  wheel = Path("dist") / result["wheel"]
+                  shutil.copyfile(wheel, destination / wheel.name)
+          raise SystemExit(completed.returncode)
+          PY
+      - name: Retain current reports even when a validation fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpu-python-${{ matrix.python }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.SPECPILOT_CI_ROOT }}/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Describe the scope of this validation
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## CPU software validation
+          This job checks source, localhost HTTP/SSE contracts, compatibility manifests,
+          fixture experiment lifecycle, and the wheel installed outside the source tree.
+          Current reports are retained in the run artifact, including on failure.
+
+          No SGLang installation, model download, CUDA execution, GPU compatibility,
+          throughput measurement, or production-readiness certification is performed.
+          TEXT

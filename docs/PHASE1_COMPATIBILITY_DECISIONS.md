@@ -1,48 +1,65 @@
 # Phase 1 — model and engine compatibility
 
-**Evidence snapshot:** 2026-11-28. **Status:** candidate profile documented; repository integration, dependency install and local GPU smoke pending.
+**Evidence snapshot: 2026-12-01.** The recovered source, CPU workflow and compatibility checker are implemented. Modern engine installation, source-byte attestation, model download and GPU execution remain pending.
 
-## Engine
-- Candidate: SGLang `v0.5.23`.
-- Official release page marks v0.5.23 Latest; released 2026-11-02.
-- NVIDIA CUDA 13 image: `lmsysorg/sglang:v0.5.23`.
-- v0.5.23 declares Python >=3.11 and pins PyTorch 2.14.1, Transformers 5.19.0, Tokenizers 0.23.2, CUDA Python >=13.0, FlashInfer 0.7.2 cu13, SGLang Kernel 0.4.10.
-- Candidate commit: `297e54fd105e974cdf401e5b4d20253a22c16f90`.
-- Preserve v0.5.22 as legacy baseline. Its SpecPilot patch is version-specific and must remain untouched.
+## Pinned source identities
 
-## Primary model
-- Repo: `nvidia/Qwen3.8-27B-NVFP4`
-- Revision: `482ca0f3832238542f8f5295dde86b5f22711d80`
-- License shown by Hugging Face: Apache-2.0.
-- Repository display size: 21.9 GB.
-- Mixed NVFP4/FP8: model card says MLP and lm_head NVFP4; self-attention and linear-attention layers FP8.
-- Official SGLang cookbook documents RTX 5090 single-GPU recipes and hybrid GDN/full-attention state/KV sizing.
-- The cookbook's 202-configuration validation sweep is on v0.5.19. It is prior evidence, not proof for v0.5.23 on this user's configuration.
+| Component | Candidate |
+| --- | --- |
+| Engine | SGLang v0.5.23 |
+| Engine commit | `297e54fd105e974cdf401e5b4d20253a22c16f90` |
+| Model | `nvidia/Qwen3.8-27B-NVFP4` |
+| Model revision | `482ca0f3832238542f8f5295dde86b5f22711d80` |
+| Model license | Apache-2.0, as declared at the pinned revision |
+| Target device | RTX 5090 D, one GPU; no claim of device validation |
+| First paths | Target-only; then in-checkpoint MTP |
 
-## First serving path
-1. Target-only.
-2. In-checkpoint MTP through SGLang EAGLE/NEXTN path:
-   `--speculative-algorithm EAGLE --speculative-num-steps 3 --speculative-eagle-topk 1 --speculative-num-draft-tokens 4`
-3. DSpark: `RadixArk/Qwen3.8-27B-DSpark`; action parameter is block/gamma, not EAGLE steps.
-4. DFlash2: `incoai/Qwen3.8-27B-DFlash2`; documented block size 8.
-5. Do not assume all methods share a common depth or adapter.
+The annotated engine tag was resolved to its commit, the pinned pyproject was read, and the model revision was checked. The [machine-readable source evidence](evidence/phase1_sources_2026-12-01.json) records source URLs and upstream blob identities.
 
-## Hardware
-RTX 5090 D is 32GB, SM120. Cookbook states `trtllm_mha` is SM100-only and uses FlashInfer for SM120 recipes; Triton is documented fallback for specific MTP/FlashInfer compatibility cases. GDN state pool and Attention KV pool compete for memory. Pin memory ratio, KV dtype, SSM dtype, prefill chunk, graph and speculative intermediate-state settings per recipe. Never copy a generic `mem_fraction_static` across target-only/MTP/DSpark/DFlash2.
+The engine declares Python >=3.11, Torch 2.14.1, Transformers 5.19.0, Tokenizers 0.23.2, FlashInfer Python cu13 0.7.2, SGLang Kernel 0.4.10, CUDA Python >=13.0 and TorchAudio 2.11.0. These declarations are **not a successful complete dependency resolution**. The candidate package subset is intentionally not a lockfile. Record actual wheel local suffixes and complete transitive requirements before installing an engine environment.
+
+## Executable contracts
+
+- [Target-only candidate](../configs/phase1_compatibility_manifest.json)
+- [MTP candidate](../configs/phase1_mtp_manifest.json)
+- [CLI, schema and evidence semantics](compatibility_contracts.md)
+
+The former schema-1 planning manifest has been replaced by a strict schema-2 profile. Separate profiles prevent target-only and MTP evidence from sharing a configuration fingerprint.
+
+The manifests are candidate identity contracts, not input for the legacy launcher and not deployment-ready commands. Configuration validation never installs the engine, downloads weights, executes a model, or promotes a candidate to GPU-validated status.
+
+## Hardware and recipe boundaries
+
+The upstream cookbook exists at the pinned v0.5.23 commit, but its reported device measurements use **v0.5.19**. The 5090 recipes are specifically limited to one running request and decode graph batch size one. This is an initial functional test envelope, not an industrial serving concurrency result.
+
+The NVIDIA export has no KV scheme that makes `auto` equivalent to FP8; the upstream recipe explicitly selects `fp8_e4m3`. Our candidate profiles record that choice, float32 GDN state, graph coverage and the speculative linear-state replay setting.
+
+Static memory fractions are method-specific: target-only 0.90; float32-state MTP 0.94 in the upstream recipe. The profiles additionally propose a bounded 4096-token context and 512-token prefill chunk. Those bounded test choices are unmeasured. The user's desktop GPU allocations can prevent startup; no memory-fit guarantee is made.
+
+The MTP path uses EAGLE, steps=3, topk=1, draft tokens=4 and the checkpoint's own MTP head. A new adapter still needs to map the pinned profile to the exact engine flags, verify startup and preserve complete failure evidence. The old v0.5.22 worker patch must not be applied.
+
+DSpark gamma and DFlash block size have separate schema contracts, but their draft revisions are not pinned here. They remain later candidates, not launchable examples.
 
 ## Gates
-- [ ] GitHub repository URL and cloud branch established.
-- [ ] SGLang release and commit pinned.
-- [ ] Dependency dry-run passes in isolated environment.
-- [ ] CPU contract tests pass.
-- [ ] No v0.5.22 patch applied to v0.5.23.
-- [ ] Model revision/license reverified before download.
-- [ ] Disk headroom confirmed before downloading 21.9GB checkpoint plus cache.
-- [ ] Target-only smoke passes on RTX 5090 D.
-- [ ] MTP smoke passes with correctness, memory and startup logs.
 
-## Official sources
-- https://github.com/sgl-project/sglang/releases
-- https://github.com/sgl-project/sglang/blob/v0.5.23/python/pyproject.toml
-- https://github.com/sgl-project/sglang/blob/main/docs/cookbook/autoregressive/Qwen/Qwen3.8-27B.mdx
-- https://huggingface.co/nvidia/Qwen3.8-27B-NVFP4/tree/482ca0f3832238542f8f5295dde86b5f22711d80
+| Gate | Current state |
+| --- | --- |
+| Source recovery and archive integrity | Complete; source snapshot provenance retained |
+| Engine/model declared source identity | Verified against primary sources |
+| CPU configuration/action contracts | Implemented and covered by unit/CLI tests |
+| GitHub CPU execution | Read the actual linked Actions run; no archived report substituted |
+| Complete dependency resolution | Pending |
+| Installed source bytes / patch state | Pending for the modern engine |
+| Local model asset integrity | Pending; no weights downloaded |
+| Modern target-only bounded smoke adapter | Pending |
+| RTX 5090 D target-only execution | Pending |
+| MTP execution, correctness and memory | Pending |
+| Multi-request serving envelope and performance | Pending |
+
+## Primary sources
+
+- [Release](https://github.com/sgl-project/sglang/releases/tag/v0.5.23)
+- [Pinned pyproject](https://github.com/sgl-project/sglang/blob/297e54fd105e974cdf401e5b4d20253a22c16f90/python/pyproject.toml)
+- [Pinned cookbook](https://github.com/sgl-project/sglang/blob/297e54fd105e974cdf401e5b4d20253a22c16f90/docs/cookbook/autoregressive/Qwen/Qwen3.8-27B.mdx)
+- [Pinned command recipe](https://github.com/sgl-project/sglang/blob/297e54fd105e974cdf401e5b4d20253a22c16f90/docs/src/snippets/configs/Qwen/qwen3.8-27b.jsx)
+- [Pinned model tree](https://huggingface.co/nvidia/Qwen3.8-27B-NVFP4/tree/482ca0f3832238542f8f5295dde86b5f22711d80)

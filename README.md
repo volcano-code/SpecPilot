@@ -1,28 +1,75 @@
-# SpecPilot 2.0
+# SpecPilot
 
-**Production-oriented adaptive LLM serving infrastructure** for AI Coding, Agent and RAG workloads.
+**Production-oriented inference engineering on SGLang, developed in the cloud and validated on real GPUs.**
 
-SpecPilot aims to reduce inference cost while meeting latency and service-quality objectives through:
-- cost-aware speculative decoding;
-- SLO-aware admission and workload control;
-- KV/GDN resource accounting;
-- runtime telemetry and GPU profiling;
-- reproducible performance regression testing.
+SpecPilot combines reproducible serving experiments, observed-round cost models, version-bound worker integration, and a growing deployment compatibility layer. The planned service layer targets AI Coding, Agent and RAG workloads with bounded admission, deadlines, resource accounting and observable fallback.
 
-## Development model
+## Current state
 
-Cloud-first software engineering with real GPU validation on NVIDIA RTX 5090 D or a trusted, isolated GPU runner. GitHub-hosted Actions run CPU tests and packaging; they are not treated as an RTX 5090 GPU environment.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev1**. The Phase 1 addition provides strict deployment profiles and a CPU-only runtime metadata check.
 
-## Project status
+| Area | Implemented scope |
+| --- | --- |
+| Experiment tools | Deterministic arrival traces, actual HTTP/SSE benchmarking, reports, paired repeated-run comparison, correctness checks |
+| Legacy engine integration | Hash-guarded SGLang v0.5.22 worker/scheduler patch, observed-round collection, table/ridge policy bridge |
+| Data and lifecycle | Immutable datasets, group separation, environment binding, audited captures, controlled experiment stages |
+| Phase 1 compatibility | Pinned model/engine identity, separate target-only/MTP profiles, strict action contracts, metadata mismatch reports |
+| Cloud validation | Python 3.11/3.12 CPU contracts, localhost fixtures, CLI validation, wheel install outside the source tree |
+| GPU validation | Manual legacy smoke workflow; modern candidate GPU adapter and device validation remain pending |
 
-The repository is being initialized. The historical SpecPilot v0.5.0 baseline (commit `bbc1806`, tag `v0.5.0-imported`) has not yet been imported into this remote repository. The original SGLang v0.5.22 patch remains legacy-only and must not be applied to newer SGLang versions.
+**No throughput improvement or production-readiness result is claimed.** A configuration pass, a CPU test pass, and a GPU smoke pass are distinct results. The candidate v0.5.23/NVFP4 profile does not enable the legacy v0.5.22 bridge.
 
-See:
-- [Industrial roadmap](docs/ROADMAP_2.0.md)
+## Quick start: CPU development
+
+Use Python 3.11 or 3.12 in an isolated environment:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[learning]" "setuptools>=68" wheel
+
+python -m specpilot --help
+python -m specpilot compatibility validate \
+  --manifest configs/phase1_compatibility_manifest.json
+python -m specpilot compatibility validate \
+  --manifest configs/phase1_mtp_manifest.json
+
+python scripts/validate.py --output-dir ci-results/local
+python scripts/validate_cli.py --output-dir ci-results/local
+python scripts/validate_package.py
+```
+
+The runtime and CLI use Python's standard library; NumPy is the optional learning/test dependency. CPU checks do not install SGLang, import CUDA libraries, download model weights, or allocate GPU memory.
+
+### Check an engine environment
+
+Run with that environment's interpreter:
+
+```bash
+python -m specpilot compatibility inspect \
+  --manifest configs/phase1_compatibility_manifest.json \
+  --output ci-results/runtime-metadata.json
+```
+
+Exit **0** means the requested contract check passed, **1** means runtime metadata is missing or mismatched, and **2** means invalid input or an operational error. A normal SGLang wheel may have no Git commit metadata: the source identity remains unresolved until separately attested. Even a metadata match keeps `gpu_validated=false` and `performance_claims_allowed=false`.
+
+The two Phase 1 manifests are candidate identity contracts, **not launcher configurations**. They describe a bounded one-request smoke target. The production concurrency envelope and method-specific GPU memory settings still need real measurements.
+
+## Development and evidence
+
+- [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
+- [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)
+- [Source import provenance](docs/SOURCE_PROVENANCE.md)
 - [Cloud-first workflow](docs/CLOUD_FIRST_WORKFLOW.md)
-- [Phase 1 compatibility decisions](docs/PHASE1_COMPATIBILITY_DECISIONS.md)
+- [Industrial roadmap](docs/ROADMAP_2.0.md)
 - [Contributing](CONTRIBUTING_CLOUD_FIRST.md)
+- [CI runs](https://github.com/volcano-code/SpecPilot/actions)
+- [Current implementation PR](https://github.com/volcano-code/SpecPilot/pull/1)
 
-## Important
+Legacy guides remain available for [SGLang integration](docs/sglang_integration.md), [worker bridge](docs/worker_bridge.md), [cloud GPU execution](docs/cloud_gpu.md), [data contracts](docs/data_contracts.md), [experiment protocol](docs/experiment_protocol.md), and [statistical comparison](docs/statistical_comparison.md). They describe the v0.5.0 scope. Prepared datasets and historical release reports mentioned there remain in the original archive; they are not current-run evidence in this source repository.
 
-Performance targets are hypotheses until measured against tuned baselines with reproducible traces. No speedup claim is made by this repository initialization.
+## Contribution boundary
+
+SGLang supplies model execution, scheduling, caches, CUDA Graphs and upstream speculative methods. SpecPilot supplies integration contracts, measurement attribution, reproducible experiments, policies and the planned service controls. The project preserves upstream licenses and credits. Single-GPU results will describe the measured single-node deployment rather than imply distributed production scale.
+
+The project uses the MIT license. Imported SGLang fixture/source portions retain their upstream license in `patches/UPSTREAM_LICENSE` and the installed package.

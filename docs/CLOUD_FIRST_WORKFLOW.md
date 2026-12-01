@@ -1,7 +1,7 @@
 # Cloud-first engineering workflow
 
 ## Source of truth
-GitHub is canonical. Local `/data/SpecPilot_Development/SpecPilot` is a hardware-validation checkout, not a divergent long-lived source copy.
+GitHub is canonical. Local `/data/SpecPilot_Development/SpecPilot` is a hardware-validation checkout. The recovered source snapshot is documented in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md); it does not contain the user's original Git objects. Keep that local history intact when preparing a cloud-branch checkout.
 
 ## Runner allocation
 | Work | Environment |
@@ -26,6 +26,8 @@ GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner
 ## CI security
 - CPU CI uses GitHub-hosted runners.
 - GPU workflow is manual and uses dedicated `specpilot-gpu` self-hosted label.
+- The current GPU workflow validates the legacy v0.5.22 path only. The modern candidate adapter is pending.
+- The workflow references the `specpilot-gpu` environment; required reviewers and runner isolation must be configured separately before provisioning. Referencing the name alone does not configure protection.
 - Never use `pull_request_target` to execute untrusted PR code on a privileged runner.
 - Self-hosted GPU runners are isolated, have no production secrets and accept trusted branches only.
 - Do not mount personal home directories or model credentials into untrusted jobs.

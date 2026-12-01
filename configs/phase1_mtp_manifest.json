@@ -1,0 +1,66 @@
+{
+  "schema_version": 2,
+  "profile_id": "qwen38-mtp-sm120",
+  "status": "candidate",
+  "engine": {
+    "repo": "sgl-project/sglang",
+    "version": "0.5.23",
+    "revision": "297e54fd105e974cdf401e5b4d20253a22c16f90"
+  },
+  "model": {
+    "repo": "nvidia/Qwen3.8-27B-NVFP4",
+    "revision": "482ca0f3832238542f8f5295dde86b5f22711d80",
+    "quantization": "mixed-nvfp4-fp8"
+  },
+  "python": {
+    "min": [
+      3,
+      11
+    ],
+    "max_exclusive": [
+      3,
+      13
+    ]
+  },
+  "packages": {
+    "sglang": "0.5.23",
+    "torch": "2.14.1",
+    "transformers": "5.19.0",
+    "tokenizers": "0.23.2",
+    "flashinfer-python": "0.7.2",
+    "sglang-kernel": "0.4.10",
+    "torchaudio": "2.11.0"
+  },
+  "method": {
+    "name": "mtp",
+    "parameters": {
+      "algorithm": "EAGLE",
+      "num_steps": 3,
+      "topk": 1,
+      "num_draft_tokens": 4
+    },
+    "draft_model": null
+  },
+  "hardware": {
+    "gpu_name": "NVIDIA GeForce RTX 5090 D",
+    "compute_capability": [
+      12,
+      0
+    ],
+    "min_memory_bytes": 32000000000,
+    "gpu_count": 1
+  },
+  "execution": {
+    "dtype": "bfloat16",
+    "kv_cache_dtype": "fp8_e4m3",
+    "attention_backend": "flashinfer",
+    "cuda_graph": true,
+    "cuda_graph_max_bs_decode": 1,
+    "context_length": 4096,
+    "max_running_requests": 1,
+    "mem_fraction_static": 0.94,
+    "ssm_dtype": "float32",
+    "chunked_prefill_size": 512,
+    "enable_linear_replayssm_spec": true
+  }
+}

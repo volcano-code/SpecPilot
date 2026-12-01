@@ -1,0 +1,91 @@
+--- a/python/sglang/srt/speculative/eagle_worker_v2.py
++++ b/python/sglang/srt/speculative/eagle_worker_v2.py
+@@ -1,5 +1,6 @@
+ import contextlib
+ import logging
++import os
+ import time
+ from typing import List, Optional
+ 
+@@ -1288,6 +1289,13 @@
+                 ),
+             )
+ 
++        # SPECPILOT_BRIDGE_V1: opt-in source integration; baseline needs no package.
++        self._specpilot_bridge = None
++        if os.environ.get("SPECPILOT_BRIDGE_CONFIG"):
++            from specpilot.integrations.sglang_runtime import create_worker_bridge
++
++            self._specpilot_bridge = create_worker_bridge(self, server_args)
++
+         # Some dummy tensors
+         self.num_new_pages_per_topk = torch.empty(
+             (), dtype=torch.int64, device=self.device
+@@ -1348,6 +1356,36 @@
+                 )
+ 
+     def forward_batch_generation(
++        self,
++        batch: ScheduleBatch,
++        on_publish=None,
++        grammar_barrier=None,
++        pp_proxy_tensors: Optional[PPProxyTensors] = None,
++    ):
++        # SPECPILOT_BRIDGE_V1: preserve the complete upstream forward body below.
++        bridge = self._specpilot_bridge
++        ticket = None
++        try:
++            if bridge is not None:
++                ticket = bridge.begin(batch)
++            result = self._specpilot_forward_batch_generation_impl(
++                batch,
++                on_publish=on_publish,
++                grammar_barrier=grammar_barrier,
++                pp_proxy_tensors=pp_proxy_tensors,
++            )
++            if ticket is not None:
++                bridge.finish(ticket, result)
++            return result
++        except BaseException as exc:
++            if ticket is not None:
++                try:
++                    bridge.abort(ticket, exc)
++                except Exception:
++                    logger.exception("SpecPilot failed to record an aborted round")
++            raise
++
++    def _specpilot_forward_batch_generation_impl(
+         self,
+         batch: ScheduleBatch,
+         on_publish=None,
+--- a/python/sglang/srt/managers/scheduler.py
++++ b/python/sglang/srt/managers/scheduler.py
+@@ -4937,6 +4937,10 @@
+ 
+         if batch.forward_mode.is_decode():
+             self.batch_result_processor.process_batch_result_decode(batch, result)
++            # SPECPILOT_BRIDGE_V1: EOS/stop truncation is now reflected in reqs.
++            specpilot_bridge = getattr(self.model_worker, "_specpilot_bridge", None)
++            if specpilot_bridge is not None:
++                specpilot_bridge.after_commit(batch, result)
+         elif batch.forward_mode.is_extend():
+             if batch.is_dllm():
+                 self.process_batch_result_dllm(batch, result)
+@@ -6146,6 +6150,17 @@
+                 pass
+     finally:
+         if scheduler is not None:
++            # SPECPILOT_BRIDGE_V1: child-process exit may skip Python atexit.
++            specpilot_bridge = getattr(
++                getattr(scheduler, "model_worker", None), "_specpilot_bridge", None
++            )
++            if specpilot_bridge is not None:
++                try:
++                    specpilot_bridge.close()
++                except Exception:
++                    logger.exception(
++                        "SpecPilot observer failed to close; capture is incomplete"
++                    )
+             # FPM has a background ZMQ publisher thread that needs explicit
+             # teardown to flush queued metrics and close the socket cleanly.
+             scheduler.metrics_reporter._shutdown_fpm()

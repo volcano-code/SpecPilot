@@ -1,0 +1,534 @@
+"""Command-line entry points. GPU libraries are imported only by explicit probes."""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from dataclasses import asdict
+import hashlib
+import json
+import os
+from pathlib import Path
+import shlex
+import sys
+from typing import Sequence
+
+from . import __version__
+from .io import read_json, write_json
+
+
+def _emit(value: object, output: str | None = None) -> None:
+    if output is not None:
+        write_json(output, value)
+    print(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False))
+
+
+def _output(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--output", help="Also save the JSON result to this path")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="specpilot",
+        description="SpecPilot: reproducible speculative-decoding experiments and version-bound cost policies",
+    )
+    parser.add_argument("--version", action="version", version=f"SpecPilot {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    compatibility = commands.add_parser(
+        "compatibility", help="Validate pinned candidate profiles and inspect runtime metadata without GPU imports")
+    compatibility_commands = compatibility.add_subparsers(dest="compatibility_command", required=True)
+    for name, help_text in (
+        ("validate", "Check configuration contracts only; does not certify runtime support"),
+        ("inspect", "Compare this interpreter's installed metadata with a pinned profile; never launch a model"),
+    ):
+        action = compatibility_commands.add_parser(name, help=help_text)
+        action.add_argument("--manifest", required=True, help="Strict schema v2 deployment profile")
+        _output(action)
+
+    doctor = commands.add_parser("doctor", help="Inspect this host without installing dependencies")
+    doctor.add_argument("--workdir", default=".")
+    doctor.add_argument("--skip-torch", action="store_true")
+    doctor.add_argument("--require-gpu", action="store_true", help="Exit 1 unless this Python can access CUDA")
+    _output(doctor)
+
+    cloud = commands.add_parser("cloud", help="Prepare or execute a bounded job on this host's single GPU")
+    cloud_commands = cloud.add_subparsers(dest="cloud_command", required=True)
+    prepare = cloud_commands.add_parser("prepare", help="Snapshot portable inputs; no GPU, installation or download")
+    prepare.add_argument("--config", required=True)
+    prepare.add_argument("--mode", required=True, choices=("target", "static", "adaptive"))
+    prepare.add_argument("--step", type=int)
+    prepare.add_argument("--bridge-config")
+    prepare.add_argument("--trace", help="Optional shared greedy trace; otherwise use labelled fixture prompts")
+    prepare.add_argument("--count", type=int, default=8)
+    prepare.add_argument("--output", required=True, help="New portable job directory")
+    preflight = cloud_commands.add_parser("preflight", help="Check prerequisites in the job's engine interpreter")
+    preflight.add_argument("--job", required=True)
+    _output(preflight)
+    run = cloud_commands.add_parser("run", help="Preflight, launch, warm up, measure, stop and audit on this host")
+    run.add_argument("--job", required=True)
+    run.add_argument("--output", required=True, help="New evidence directory, including failures")
+    run.add_argument("--startup-timeout", type=float, default=900)
+    run.add_argument("--request-timeout", type=float, default=120)
+
+    assets = commands.add_parser("assets", help="Check, import or fetch pinned tokenizer assets without model weights")
+    asset_commands = assets.add_subparsers(dest="assets_command", required=True)
+    for name, description in (("check", "Read-only verification of required local tokenizer assets"),
+                              ("import", "Stage verified files from an explicitly supplied local directory"),
+                              ("fetch", "Fetch pinned official tokenizer files; never accept a model license")):
+        action = asset_commands.add_parser(name, help=description)
+        action.add_argument("--config", required=True, help="Pinned dataset configuration")
+        action.add_argument("--directory", help="Asset directory; defaults to tokenizer.path in the configuration")
+        if name == "import":
+            action.add_argument("--source", required=True, help="Existing local directory containing authorized assets")
+        if name == "fetch":
+            action.add_argument("--token-env", help="Explicit environment variable containing an authorized Hugging Face token")
+            action.add_argument("--timeout", type=float, default=60)
+        _output(action)
+
+    dataset = commands.add_parser("dataset", help="Prepare immutable, group-disjoint, target-tokenized prompts")
+    data_commands = dataset.add_subparsers(dest="dataset_command", required=True)
+    fetch = data_commands.add_parser("fetch", help="Download and hash-check the pinned public source only")
+    fetch.add_argument("--config", required=True)
+    fetch.add_argument("--output", required=True)
+    fetch.add_argument("--timeout", type=float, default=60)
+    prepare_data = data_commands.add_parser("prepare", help="Use authorized local tokenizer assets; no model download")
+    prepare_data.add_argument("--config", required=True)
+    prepare_data.add_argument("--output", required=True)
+    prepare_data.add_argument("--allow-fixture", action="store_true")
+    check_data = data_commands.add_parser("check", help="Verify a prepared dataset and its split/group contracts")
+    check_data.add_argument("--dataset", required=True)
+    check_data.add_argument("--allow-fixture", action="store_true")
+    _output(check_data)
+
+    compare = commands.add_parser("compare", help="Compare planned repeated runs with paired run-level bootstrap")
+    compare.add_argument("--manifest", required=True)
+    compare.add_argument("--output", required=True, help="JSON or self-contained HTML")
+    compare.add_argument("--baseline")
+    compare.add_argument("--bootstrap-samples", type=int, default=2000)
+    compare.add_argument("--confidence", type=float, default=0.95)
+    compare.add_argument("--seed", type=int, default=0)
+
+    experiment = commands.add_parser("experiment", help="Prepare, calibrate, validate, freeze and test a controlled matrix")
+    exp_commands = experiment.add_subparsers(dest="experiment_command", required=True)
+    prepare_exp = exp_commands.add_parser("prepare", help="Freeze all traces, versions, settings and mode order")
+    prepare_exp.add_argument("--spec", required=True)
+    prepare_exp.add_argument("--output", required=True)
+    prepare_exp.add_argument("--allow-fixture", action="store_true")
+    status_exp = exp_commands.add_parser("status", help="Verify frozen inputs and show every stage's coverage")
+    status_exp.add_argument("--plan", required=True)
+    _output(status_exp)
+    preflight_exp = exp_commands.add_parser("preflight", help="Check both frozen engine environments before calibration; no model launch")
+    preflight_exp.add_argument("--plan", required=True)
+    _output(preflight_exp)
+    run_exp = exp_commands.add_parser("run", help="Resume one stage; preserve every attempt and stop on host blockers")
+    run_exp.add_argument("--plan", required=True)
+    run_exp.add_argument("--stage", required=True, choices=("calibration", "validation", "test"))
+    run_exp.add_argument("--max-jobs", type=int)
+    run_exp.add_argument("--retry-failed", action="store_true")
+    for name, help_text in (("fit", "Merge audited calibration and fit table/ridge before validation"),
+                            ("freeze", "Select static/native from complete validation; lock before test")):
+        action = exp_commands.add_parser(name, help=help_text)
+        action.add_argument("--plan", required=True)
+    compare_exp = exp_commands.add_parser("compare", help="Compare a planned stage, keeping missing and failed jobs visible")
+    compare_exp.add_argument("--plan", required=True)
+    compare_exp.add_argument("--stage", required=True, choices=("validation", "test"))
+    compare_exp.add_argument("--output", required=True)
+    compare_exp.add_argument("--baseline", default="target", help="Arm label, or best_static after freeze")
+    compare_exp.add_argument("--bootstrap-samples", type=int, default=2000)
+    compare_exp.add_argument("--seed", type=int, default=0)
+    collect_exp = exp_commands.add_parser("collect", help="Retain test correctness and comparisons against three baselines")
+    collect_exp.add_argument("--plan", required=True)
+    collect_exp.add_argument("--output", required=True, help="New report directory")
+    collect_exp.add_argument("--bootstrap-samples", type=int, default=2000)
+
+    memory = commands.add_parser("memory", help="Estimate dense target weights and KV; retain unknown overhead")
+    memory.add_argument("--batch", type=int, default=1)
+    memory.add_argument("--input-tokens", type=int, default=512)
+    memory.add_argument("--output-tokens", type=int, default=512)
+    memory.add_argument("--target-parameters", type=int, default=8_030_261_248)
+    memory.add_argument("--draft-parameters", type=int)
+    memory.add_argument("--weight-dtype-bytes", type=int, default=2)
+    memory.add_argument("--layers", type=int, default=32)
+    memory.add_argument("--kv-heads", type=int, default=8)
+    memory.add_argument("--head-dim", type=int, default=128)
+    memory.add_argument("--kv-dtype-bytes", type=int, default=2)
+    memory.add_argument("--draft-kv-gib", type=float)
+    memory.add_argument("--cuda-graph-gib", type=float)
+    memory.add_argument("--workspace-gib", type=float)
+    memory.add_argument("--device-capacity-gib", type=float, default=32)
+    memory.add_argument("--reserve-gib", type=float, default=2)
+    _output(memory)
+
+    engine = commands.add_parser("engine", help="Version-bound SGLang launcher and real HTTP smoke test")
+    engine_commands = engine.add_subparsers(dest="engine_command", required=True)
+    command = engine_commands.add_parser("command", help="Print a shell-escaped launch command; do not execute")
+    command.add_argument("--config", required=True)
+    command.add_argument("--mode", required=True, choices=("target", "static", "adaptive"))
+    command.add_argument("--step", type=int)
+    command.add_argument("--bridge-config", help="Explicit worker bridge config; requires adaptive non-overlap mode")
+    command.add_argument("--json", action="store_true", help="Print argv as JSON instead of a shell command")
+    launch = engine_commands.add_parser("launch", help="Start SGLang in this terminal and retain command/config/logs")
+    launch.add_argument("--config", required=True)
+    launch.add_argument("--mode", required=True, choices=("target", "static", "adaptive"))
+    launch.add_argument("--step", type=int)
+    launch.add_argument("--bridge-config", help="Enable a validated worker bridge in an explicitly patched engine")
+    launch.add_argument("--output", required=True, help="New directory for launch provenance and server.log")
+    probe = engine_commands.add_parser("probe", help="Check installed SGLang version/API without launching a model")
+    _output(probe)
+    patch = engine_commands.add_parser("patch", help="Inspect or reversibly patch the exact pinned SGLang sources")
+    patch.add_argument("action", choices=("inspect", "apply", "revert"), nargs="?", default="inspect")
+    patch.add_argument("--sglang-root", help="Package directory containing srt/; defaults to this interpreter's installation")
+    patch.add_argument("--write", action="store_true", help="Apply/revert source files; without this flag the command is a dry run")
+    _output(patch)
+    smoke = engine_commands.add_parser("smoke", help="Call a running server; this consumes real inference")
+    smoke.add_argument("--base-url", default="http://127.0.0.1:30000")
+    smoke.add_argument("--model", required=True)
+    smoke.add_argument("--timeout", type=float, default=30.0)
+    _output(smoke)
+
+    trace = commands.add_parser("trace", help="Create and validate deterministic arrival traces")
+    trace_commands = trace.add_subparsers(dest="trace_command", required=True)
+    for name, description in (("example", "Create explicitly labelled smoke prompts"),
+                              ("build", "Import prompts from your JSONL dataset")):
+        trace_create = trace_commands.add_parser(name, help=description)
+        if name == "build":
+            trace_create.add_argument("--prompts", required=True)
+        trace_create.add_argument("--kind", choices=("steady", "step", "burst"), default="steady")
+        trace_create.add_argument("--count", type=int, default=12)
+        trace_create.add_argument("--rate", type=float, default=1.0, help="Nominal offered requests/second")
+        trace_create.add_argument("--seed", type=int, default=0)
+        trace_create.add_argument("--split", choices=("train", "val", "validation", "test", "smoke"),
+                                  default="test" if name == "build" else "smoke")
+        trace_create.add_argument("--max-tokens", type=int, default=128)
+        trace_create.add_argument("--temperature", type=float, default=0.0)
+        trace_create.add_argument("--output", required=True)
+    trace_check = trace_commands.add_parser("check", help="Validate records and reject exact-prompt split leakage")
+    trace_check.add_argument("paths", nargs="+")
+    _output(trace_check)
+
+    benchmark = commands.add_parser("benchmark", help="Replay planned arrivals against a real streaming HTTP endpoint")
+    benchmark.add_argument("--trace", required=True)
+    benchmark.add_argument("--base-url", default="http://127.0.0.1:30000")
+    benchmark.add_argument("--model", required=True)
+    benchmark.add_argument("--output", required=True, help="New run directory")
+    benchmark.add_argument("--workers", type=int, default=8, help="Client worker limit, not a GPU batch-size setting")
+    benchmark.add_argument("--timeout", type=float, default=60.0)
+    benchmark.add_argument("--slo-ttft", type=float, default=1.0)
+    benchmark.add_argument("--slo-gap", type=float, default=0.2)
+    benchmark.add_argument("--api-key-env", default="SPECPILOT_API_KEY", help="Environment variable name; never the key itself")
+    benchmark.add_argument("--label", help="Human-assigned run label, such as target-r1")
+    benchmark.add_argument("--engine-config", help="Record the intended launch config; does not attest server state")
+
+    report = commands.add_parser("report", help="Recompute metrics and write a self-contained HTML report")
+    report.add_argument("--run-dir", required=True)
+    report.add_argument("--output", required=True)
+
+    correctness = commands.add_parser("correctness", help="Check greedy text agreement from two recorded HTTP runs")
+    correctness.add_argument("--reference", required=True)
+    correctness.add_argument("--candidate", required=True)
+    correctness.add_argument("--trace", required=True)
+    _output(correctness)
+
+    rounds = commands.add_parser("rounds", help="Validate observed executed-round data")
+    rounds_commands = rounds.add_subparsers(dest="rounds_command", required=True)
+    rounds_check = rounds_commands.add_parser("check")
+    rounds_check.add_argument("--input", required=True)
+    rounds_check.add_argument("--allow-fixture", action="store_true")
+    _output(rounds_check)
+
+    capture = commands.add_parser("capture", help="Audit a closed recorder run before using its observations")
+    capture_commands = capture.add_subparsers(dest="capture_command", required=True)
+    audit = capture_commands.add_parser("audit")
+    audit.add_argument("--run-dir", required=True)
+    _output(audit)
+    start = capture_commands.add_parser("start", help="Arm a paused capture at its next decode boundary after warmup")
+    start.add_argument("--run-dir", required=True)
+    merge = capture_commands.add_parser("merge", help="Merge compatible, closed captures with cross-run leakage checks")
+    merge.add_argument("--run-dirs", nargs="+", required=True)
+    merge.add_argument("--output", required=True, help="New merged rounds JSONL file; provenance is saved alongside it")
+    merge.add_argument("--allow-fixture", action="store_true")
+
+    fit = commands.add_parser("fit", help="Fit lookup or ridge models to observed complete train rounds")
+    fit.add_argument("method", choices=("table", "ridge"))
+    fit.add_argument("--rounds", required=True)
+    fit.add_argument("--output", required=True)
+    fit.add_argument("--allow-fixture", action="store_true", help="Explicitly permit synthetic protocol-test records")
+
+    policy = commands.add_parser("policy", help="Evaluate a saved offline policy; does not change a running engine")
+    policy_commands = policy.add_subparsers(dest="policy_command", required=True)
+    decide = policy_commands.add_parser("decide")
+    decide.add_argument("--model", required=True)
+    decide.add_argument("--state", required=True, help="JSON file with pre-round Observation fields")
+    decide.add_argument("--steps", type=int, nargs="+", default=[1, 3, 5])
+    decide.add_argument("--fallback-step", type=int, default=1)
+    decide.add_argument("--min-support", type=int, default=3)
+    decide.add_argument("--max-uncertainty", type=float, default=0.5)
+    decide.add_argument("--min-dwell-rounds", type=int, default=4)
+    decide.add_argument("--switch-penalty-ms", type=float, default=0.0)
+    decide.add_argument("--min-relative-gain", type=float, default=0.03)
+    _output(decide)
+    return parser
+
+
+def _run(args: argparse.Namespace) -> int:
+    if args.command == "compatibility":
+        from .compatibility import evaluate_compatibility, inspect_runtime, load_compatibility_manifest
+        if args.output and Path(args.output).resolve() == Path(args.manifest).resolve():
+            raise ValueError("Compatibility output must not overwrite the input manifest")
+        manifest = load_compatibility_manifest(args.manifest)
+        snapshot = inspect_runtime(manifest) if args.compatibility_command == "inspect" else None
+        result = evaluate_compatibility(manifest, snapshot)
+        if snapshot is not None:
+            result["runtime_snapshot"] = snapshot
+        _emit(result, args.output)
+        return 0 if result["status"] in {"manifest_valid", "metadata_match"} else 1
+
+    if args.command == "assets":
+        from .assets import check_tokenizer_assets, download_tokenizer_assets, import_tokenizer_assets
+        if args.assets_command == "check":
+            result = check_tokenizer_assets(args.config, asset_dir=args.directory)
+        elif args.assets_command == "import":
+            result = import_tokenizer_assets(args.config, args.source, output_dir=args.directory)
+        else:
+            result = download_tokenizer_assets(args.config, output_dir=args.directory,
+                                               token_env=args.token_env, timeout_s=args.timeout)
+        _emit(result, args.output)
+        return 0 if result["ready"] else 1
+
+    if args.command == "dataset":
+        from .dataset import check_dataset, fetch_dataset_sources, prepare_dataset
+        if args.dataset_command == "fetch":
+            _emit(fetch_dataset_sources(args.config, args.output, timeout_s=args.timeout))
+        elif args.dataset_command == "prepare":
+            _emit(prepare_dataset(args.config, args.output, allow_fixture=args.allow_fixture))
+        else:
+            result = check_dataset(args.dataset, allow_fixture=args.allow_fixture)
+            _emit({"dataset_path": str(result["root"]), "manifest_sha256": result["manifest_sha256"],
+                   "valid": True, "manifest": result["manifest"]}, args.output)
+        return 0
+
+    if args.command == "compare":
+        from .comparison import write_comparison
+        result = write_comparison(args.manifest, args.output, baseline=args.baseline,
+                                  bootstrap_samples=args.bootstrap_samples, confidence=args.confidence, seed=args.seed)
+        _emit({"output": str(Path(args.output).resolve()), "planned_runs": result["planned_runs"],
+               "usable_runs": result["usable_runs"], "fixture_workload": result["fixture_workload"],
+               "performance_claims_allowed": False})
+        return 0
+
+    if args.command == "experiment":
+        from .experiment import (collect_experiment, compare_experiment, experiment_status,
+                                 fit_experiment, freeze_experiment, preflight_experiment, prepare_experiment, run_stage)
+        action = args.experiment_command
+        if action == "prepare":
+            _emit(prepare_experiment(args.spec, args.output, allow_fixture=args.allow_fixture))
+        elif action == "status":
+            _emit(experiment_status(args.plan), args.output)
+        elif action == "preflight":
+            result = preflight_experiment(args.plan)
+            _emit(result, args.output)
+            return 0 if result["ready"] else 1
+        elif action == "run":
+            result = run_stage(args.plan, args.stage, max_jobs=args.max_jobs, retry_failed=args.retry_failed)
+            _emit(result)
+            return 0 if result["stages"][args.stage]["complete"] else 1
+        elif action == "fit":
+            _emit(fit_experiment(args.plan))
+        elif action == "freeze":
+            _emit(freeze_experiment(args.plan))
+        elif action == "compare":
+            result = compare_experiment(args.plan, args.stage, args.output, baseline=args.baseline,
+                                        bootstrap_samples=args.bootstrap_samples, seed=args.seed)
+            _emit({"output": str(Path(args.output).resolve()), "planned_runs": result["planned_runs"],
+                   "usable_runs": result["usable_runs"], "performance_claims_allowed": False})
+        else:
+            result = collect_experiment(args.plan, args.output, bootstrap_samples=args.bootstrap_samples)
+            _emit(result)
+            return 0 if result["complete"] and result["correctness_passed"] else 1
+        return 0
+
+    if args.command == "doctor":
+        from .environment import diagnose
+        result = diagnose(args.workdir, probe_torch=not args.skip_torch)
+        _emit(result, args.output)
+        return int(args.require_gpu and not result["gpu_ready"])
+
+    if args.command == "cloud":
+        from .cloud import prepare_job, preflight_job, run_job
+        if args.cloud_command == "prepare":
+            _emit(prepare_job(args.config, args.output, mode=args.mode, step=args.step,
+                              bridge_config_path=args.bridge_config, trace_path=args.trace,
+                              request_count=args.count))
+            return 0
+        if args.cloud_command == "preflight":
+            result = preflight_job(args.job)
+            _emit(result, args.output)
+            return 0 if result["ready"] else 1
+        result = run_job(args.job, args.output, startup_timeout_s=args.startup_timeout,
+                         request_timeout_s=args.request_timeout)
+        _emit(result)
+        return 0 if result["passed"] else 130 if result["status"] == "interrupted" else 1
+
+    if args.command == "memory":
+        from .memory import estimate_memory
+        keys = ("batch", "input_tokens", "output_tokens", "target_parameters", "draft_parameters",
+                "weight_dtype_bytes", "layers", "kv_heads", "head_dim", "kv_dtype_bytes",
+                "draft_kv_gib", "cuda_graph_gib", "workspace_gib", "device_capacity_gib", "reserve_gib")
+        _emit(estimate_memory(**{key: getattr(args, key) for key in keys}), args.output)
+        return 0
+
+    if args.command == "engine":
+        from .integrations.sglang import build_launch_command, probe_installed_api, smoke_http
+        if args.engine_command == "command":
+            command = build_launch_command(args.config, args.mode, step=args.step)
+            from .launcher import BRIDGE_ENV, prepare_bridge_config
+            from .integrations.sglang import load_engine_config
+            bridge = prepare_bridge_config(load_engine_config(args.config), args.mode, args.bridge_config)
+            environment = {BRIDGE_ENV: str(Path(args.bridge_config).resolve())} if bridge is not None else {}
+            if args.json:
+                _emit({"argv": command, "environment": environment,
+                       "unset_environment": [] if bridge else [BRIDGE_ENV], "executed": False})
+            else:
+                prefix = ["env", f"{BRIDGE_ENV}={environment[BRIDGE_ENV]}"] if bridge else ["env", "-u", BRIDGE_ENV]
+                print(shlex.join(prefix + command))
+        elif args.engine_command == "launch":
+            from .launcher import launch_engine
+            return launch_engine(args.config, args.mode, args.output, step=args.step,
+                                 bridge_config_path=args.bridge_config)
+        elif args.engine_command == "probe":
+            _emit(probe_installed_api(), args.output)
+        elif args.engine_command == "patch":
+            from .integrations.sglang_patch import inspect_patch, apply_patch, revert_patch
+            root = args.sglang_root
+            if root is None:
+                import importlib.util
+                spec = importlib.util.find_spec("sglang")
+                if spec is None or spec.origin is None:
+                    raise ValueError("SGLang is not installed; pass --sglang-root for an offline checkout")
+                root = str(Path(spec.origin).parent)
+            if args.action == "inspect":
+                if args.write:
+                    raise ValueError("--write is only valid with apply or revert")
+                result = inspect_patch(root)
+            else:
+                action = apply_patch if args.action == "apply" else revert_patch
+                result = action(root, dry_run=not args.write)
+            _emit(result, args.output)
+            return 1 if result.get("state") == "unrecognized" else 0
+        else:
+            result = smoke_http(args.base_url, args.model, timeout_s=args.timeout)
+            _emit(result, args.output)
+            return 0 if result.get("ok") else 1
+        return 0
+
+    if args.command == "trace":
+        from .trace import check_prompt_overlap, generate_trace, load_prompts, write_trace
+        if args.trace_command == "check":
+            _emit(check_prompt_overlap(args.paths), args.output)
+        else:
+            prompts = load_prompts(args.prompts) if args.trace_command == "build" else None
+            records = generate_trace(args.kind, args.count, args.rate, args.seed, args.split,
+                                     prompts=prompts, max_tokens=args.max_tokens, temperature=args.temperature)
+            target = write_trace(args.output, records)
+            _emit({"path": str(target), "requests": len(records), "scenario": args.kind,
+                   "fixture": prompts is None, "last_planned_arrival_s": records[-1]["arrival_s"],
+                   "sha256": hashlib.sha256(target.read_bytes()).hexdigest()})
+        return 0
+
+    if args.command == "benchmark":
+        from .benchmark import run_benchmark
+        # Validate intended configuration before making any inference requests.
+        config = None
+        if args.engine_config:
+            from .integrations.sglang import load_engine_config
+            config = load_engine_config(args.engine_config)
+        result = run_benchmark(
+            args.trace, args.base_url, args.model, args.output, max_workers=args.workers,
+            timeout_s=args.timeout, api_key=os.environ.get(args.api_key_env),
+            slo_ttft_s=args.slo_ttft, slo_gap_s=args.slo_gap,
+        )
+        if args.label is not None or config is not None:
+            write_json(Path(args.output) / "client_context.json", {
+                "schema_version": 1, "label": args.label,
+                "intended_engine_config": config, "server_configuration_attested": False,
+                "note": "Client-supplied launch intent; inspect separately captured server_info and launch logs.",
+            })
+        _emit(result)
+        return 0
+
+    if args.command == "report":
+        from .reporting import write_report
+        _emit(write_report(args.run_dir, args.output))
+        return 0
+
+    if args.command == "correctness":
+        from .correctness import check_greedy_text
+        result = check_greedy_text(args.reference, args.candidate, args.trace)
+        _emit(result, args.output)
+        return 0 if result["passed"] else 1
+
+    if args.command == "rounds":
+        from .rounds import load_rounds
+        records = load_rounds(args.input, allow_fixture=args.allow_fixture)
+        _emit({"records": len(records), "sources": dict(Counter(row.source for row in records)),
+               "splits": dict(Counter(row.split for row in records)),
+               "executed_steps": dict(Counter(str(row.step) for row in records)),
+               "complete_rounds": sum(row.complete_round for row in records),
+               "split_leakage_detected": False, "provenance_independently_attested": False}, args.output)
+        return 0
+
+    if args.command == "capture":
+        if args.capture_command == "start":
+            from .capture_control import start_capture
+            _emit(start_capture(args.run_dir))
+        elif args.capture_command == "merge":
+            from .capture import merge_captures
+            _emit(merge_captures(args.run_dirs, args.output, allow_fixture=args.allow_fixture))
+        else:
+            from .capture import audit_capture
+            result = audit_capture(args.run_dir)
+            _emit(result, args.output)
+            return 0 if result["valid"] else 1
+        return 0
+
+    if args.command == "fit":
+        from .modeling import fit_ridge, fit_table
+        fit_method = fit_table if args.method == "table" else fit_ridge
+        _emit(fit_method(args.rounds, args.output, allow_fixture=args.allow_fixture))
+        return 0
+
+    if args.command == "policy":
+        from .modeling import load_predictor
+        from .policy import CostAwarePolicy, Observation
+        state = read_json(args.state)
+        if not isinstance(state, dict):
+            raise ValueError("Policy state must be a JSON object")
+        observation = Observation(**state)
+        model = load_predictor(args.model)
+        policy = CostAwarePolicy(model, args.steps, fallback_step=args.fallback_step,
+                                 min_support=args.min_support, max_uncertainty=args.max_uncertainty,
+                                 min_dwell_rounds=args.min_dwell_rounds,
+                                 switch_penalty_ms=args.switch_penalty_ms,
+                                 min_relative_gain=args.min_relative_gain)
+        _emit({"schema_version": 1, "decision": asdict(policy.choose(observation)),
+               "observation": asdict(observation), "online_applied": False,
+               "contains_fixture_data": model.contains_fixture_data,
+               "model_metadata": model.metadata,
+               "model_sha256": hashlib.sha256(Path(args.model).read_bytes()).hexdigest()}, args.output)
+        return 0
+
+    raise ValueError("Unknown command")
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return _run(args)
+    except (OSError, ValueError, TypeError, ImportError, RuntimeError) as exc:
+        print(f"specpilot: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("specpilot: interrupted", file=sys.stderr)
+        return 130
+

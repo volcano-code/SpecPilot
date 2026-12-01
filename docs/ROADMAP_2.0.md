@@ -33,10 +33,10 @@ Do not describe upstream functionality as original SpecPilot work.
 ## Milestones
 
 ### M0 — Source of truth (1–2 days)
-- Preserve imported v0.5.0 commit `bbc1806` and tag `v0.5.0-imported`.
+- Import the recovered v0.5.0 source snapshot with archive hashes. Preserve the user's local `bbc1806` / `v0.5.0-imported` history; the ZIP does not contain those Git objects.
 - Confirm dedicated GitHub repository; do not rewrite imported history.
 - Add branch protection, PR template and CI.
-- Gate: repository URL, baseline tag, clean default branch, CI green.
+- Gate: repository URL, source provenance, clean reviewed default branch, CI green. The original Git objects can be archived separately when available.
 
 ### M1 — Model/runtime compatibility (Week 1)
 - Freeze SGLang release and exact commit.

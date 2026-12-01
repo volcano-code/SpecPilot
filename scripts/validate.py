@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Run CPU/localhost tests and save only evidence from this actual execution."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import io
+import os
+from pathlib import Path
+import platform
+import sys
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from specpilot import __version__
+from specpilot.io import write_json
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", default=str(ROOT / "reports"))
+    args = parser.parse_args()
+    destination = Path(args.output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    suite = unittest.defaultTestLoader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+    stream = io.StringIO()
+    started_at = datetime.now(timezone.utc).isoformat()
+    start = time.monotonic()
+    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+    elapsed = time.monotonic() - start
+    output = stream.getvalue()
+    (destination / "tests.txt").write_text(output, encoding="utf-8")
+    sys.stdout.write(output)
+    report = {
+        "schema_version": 1, "specpilot_version": __version__, "recorded_at_utc": started_at,
+        "scope": "CPU contracts, actual localhost HTTP/SSE fixtures, exact upstream source patch, real upstream AdaptiveController with CPU worker fixtures, cloud process lifecycle, bound models, group/tokenizer preparation, replicated statistics and frozen experiment fixtures; pinned asset staging, two-environment preflight, Unicode JSONL and atomic data publication, extracted-release integrity",
+        "python_version": platform.python_version(), "platform": platform.system(),
+        "tests": {"run": result.testsRun, "failures": len(result.failures),
+                  "errors": len(result.errors), "skipped": len(result.skipped),
+                  "expected_failures": len(result.expectedFailures),
+                  "unexpected_successes": len(result.unexpectedSuccesses),
+                  "elapsed_s": elapsed, "passed": result.wasSuccessful()},
+        "failure_test_ids": [test.id() for test, _ in result.failures],
+        "error_test_ids": [test.id() for test, _ in result.errors],
+        "skipped_tests": [{"test_id": test.id(), "reason": reason} for test, reason in result.skipped],
+        "test_log": "tests.txt", "gpu_hardware_tested": False,
+        "sglang_model_executed": False,
+        "github_ci_executed": os.environ.get("GITHUB_ACTIONS") == "true",
+        "performance_speedup_measured": False,
+        "fixture_data_is_performance_evidence": False,
+        "sglang_source_reference": "v0.5.22",
+        "source_patch_apply_revert_executed_on_fixture": True,
+        "upstream_controller_executed_with_cpu_resources": True,
+    }
+    write_json(destination / "validation.json", report)
+    return 0 if result.wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

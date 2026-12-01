@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "name": "gsm8k-train-infra-v1",
+  "seed": 5090,
+  "sources": [
+    {
+      "id": "openai-gsm8k-official-train",
+      "path": "../data/gsm8k-source/source-00.jsonl",
+      "url": "https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/train.jsonl",
+      "revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+      "sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
+      "license": "MIT",
+      "text_field": "question",
+      "id_field": null,
+      "group_field": null,
+      "fixture": false
+    }
+  ],
+  "models": {
+    "target": {
+      "id": "meta-llama/Llama-3.1-8B-Instruct",
+      "revision": "0e9e39f249a16976918f6564b8830bc894c89659"
+    },
+    "draft": {
+      "id": "lmsys/SGLang-EAGLE3-Llama-3.1-8B-Instruct-SpecForge",
+      "revision": "4a8e38f7dbee5d6dc82369f59a58540855fe09af"
+    }
+  },
+  "tokenizer": {
+    "backend": "transformers",
+    "path": "../assets/llama-3.1-8b-tokenizer",
+    "model_id": "meta-llama/Llama-3.1-8B-Instruct",
+    "revision": "0e9e39f249a16976918f6564b8830bc894c89659",
+    "files": {
+      "config.json": {"git_blob_sha1": "0bb6fd75b3ad2fe988565929f329945262c2814e"},
+      "special_tokens_map.json": {"git_blob_sha1": "02ee80b6196926a5ad790a004d9efd6ab1ba6542"},
+      "tokenizer.json": {"git_blob_sha1": "5cc5f00a5b203e90a27a3bd60d1ec393b07971e8"},
+      "tokenizer_config.json": {"git_blob_sha1": "db88166e2bc4c799fd5d1ae643b75e84d03ee70e"}
+    },
+    "add_special_tokens": true,
+    "mode": "raw_completions",
+    "transformers_version": "5.19.0",
+    "tokenizers_version": "0.23.2"
+  },
+  "budgets": {
+    "context_length": 4096,
+    "max_input_tokens": 3072,
+    "max_output_tokens": 512
+  },
+  "split_ratios": {"train": 0.6, "val": 0.2, "test": 0.2},
+  "grouping": {
+    "near_duplicate_jaccard": 0.8,
+    "shingle_size": 3,
+    "numeric_templates": true
+  },
+  "length_bucket_edges": [128, 256, 512, 1024, 3072],
+  "minimum_per_split": 32
+}
