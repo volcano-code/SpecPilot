@@ -6,16 +6,16 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev1**. The Phase 1 addition provides strict deployment profiles and a CPU-only runtime metadata check.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev2**. Phase 1 now includes strict deployment profiles, metadata inspection, and a modern v0.5.23 Target-only launch adapter with bounded health and completion checks. The adapter is CPU-tested; real SM120 execution remains pending.
 
 | Area | Implemented scope |
 | --- | --- |
 | Experiment tools | Deterministic arrival traces, actual HTTP/SSE benchmarking, reports, paired repeated-run comparison, correctness checks |
 | Legacy engine integration | Hash-guarded SGLang v0.5.22 worker/scheduler patch, observed-round collection, table/ridge policy bridge |
 | Data and lifecycle | Immutable datasets, group separation, environment binding, audited captures, controlled experiment stages |
-| Phase 1 compatibility | Pinned model/engine identity, separate target-only/MTP profiles, strict action contracts, metadata mismatch reports |
+| Phase 1 compatibility | Pinned model/engine identity, separate target-only/MTP profiles, strict action contracts, metadata mismatch reports, modern Target-only adapter |
 | Cloud validation | Python 3.11/3.12 CPU contracts, localhost fixtures, CLI validation, wheel install outside the source tree |
-| GPU validation | Manual legacy smoke workflow; modern candidate GPU adapter and device validation remain pending |
+| GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
 **No throughput improvement or production-readiness result is claimed.** A configuration pass, a CPU test pass, and a GPU smoke pass are distinct results. The candidate v0.5.23/NVFP4 profile does not enable the legacy v0.5.22 bridge.
 
@@ -58,6 +58,7 @@ The two Phase 1 manifests are candidate identity contracts, **not launcher confi
 ## Development and evidence
 
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
+- [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)
 - [Source import provenance](docs/SOURCE_PROVENANCE.md)
 - [Cloud-first workflow](docs/CLOUD_FIRST_WORKFLOW.md)

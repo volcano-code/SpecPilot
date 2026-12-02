@@ -1,6 +1,6 @@
 # Phase 1 — model and engine compatibility
 
-**Evidence snapshot: 2026-12-01.** The recovered source, CPU workflow and compatibility checker are implemented. Modern engine installation, source-byte attestation, model download and GPU execution remain pending.
+**Evidence snapshot: 2026-12-02.** The recovered source, CPU workflow, compatibility checker and bounded modern Target-only adapter are implemented. Complete engine dependency resolution, installed-source attestation, model asset integrity and real GPU execution remain pending.
 
 ## Pinned source identities
 
@@ -26,7 +26,7 @@ The engine declares Python >=3.11, Torch 2.14.1, Transformers 5.19.0, Tokenizers
 
 The former schema-1 planning manifest has been replaced by a strict schema-2 profile. Separate profiles prevent target-only and MTP evidence from sharing a configuration fingerprint.
 
-The manifests are candidate identity contracts, not input for the legacy launcher and not deployment-ready commands. Configuration validation never installs the engine, downloads weights, executes a model, or promotes a candidate to GPU-validated status.
+The manifests are candidate identity contracts, not input for the legacy launcher. The modern Target-only adapter consumes the Target-only profile only; it requires a pre-staged local model directory and does not download weights. Configuration validation never installs the engine, executes a model, or promotes a candidate to GPU-validated status. See [Target-only adapter](PHASE1_TARGET_ONLY_ADAPTER.md).
 
 ## Hardware and recipe boundaries
 
@@ -51,7 +51,7 @@ DSpark gamma and DFlash block size have separate schema contracts, but their dra
 | Complete dependency resolution | Pending |
 | Installed source bytes / patch state | Pending for the modern engine |
 | Local model asset integrity | Pending; no weights downloaded |
-| Modern target-only bounded smoke adapter | Pending |
+| Modern target-only bounded smoke adapter | Implemented; CPU-tested, GPU execution pending |
 | RTX 5090 D target-only execution | Pending |
 | MTP execution, correctness and memory | Pending |
 | Multi-request serving envelope and performance | Pending |
