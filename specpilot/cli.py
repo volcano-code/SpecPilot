@@ -268,6 +268,25 @@ def build_parser() -> argparse.ArgumentParser:
     decide.add_argument("--switch-penalty-ms", type=float, default=0.0)
     decide.add_argument("--min-relative-gain", type=float, default=0.03)
     _output(decide)
+    phase1 = commands.add_parser("phase1", help="Modern SGLang v0.5.23 Target-only adapter; separate from legacy v0.5.22")
+    phase1_commands = phase1.add_subparsers(dest="phase1_command", required=True)
+    for name, help_text in (
+        ("command", "Print the pinned Target-only argv; do not execute"),
+        ("preflight", "Check local model assets, exact package pins and optional GPU identity"),
+        ("run", "Start the local server, wait for health, issue one completion and shut down"),
+    ):
+        action = phase1_commands.add_parser(name, help=help_text)
+        action.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
+        action.add_argument("--model-path", required=True, help="Existing local directory with the pinned model snapshot")
+        action.add_argument("--host", default="127.0.0.1")
+        action.add_argument("--port", type=int, default=30000)
+        if name == "preflight":
+            action.add_argument("--skip-gpu-probe", action="store_true")
+        if name == "run":
+            action.add_argument("--output", required=True, help="New directory for logs and execution evidence")
+            action.add_argument("--startup-timeout", type=float, default=900)
+            action.add_argument("--request-timeout", type=float, default=60)
+            action.add_argument("--shutdown-timeout", type=float, default=40)
     return parser
 
 
@@ -283,6 +302,25 @@ def _run(args: argparse.Namespace) -> int:
             result["runtime_snapshot"] = snapshot
         _emit(result, args.output)
         return 0 if result["status"] in {"manifest_valid", "metadata_match"} else 1
+
+    if args.command == "phase1":
+        from .phase1_runtime import build_target_command, preflight_target, run_target_server
+        if args.phase1_command == "command":
+            _emit({"argv": build_target_command(args.manifest, args.model_path,
+                                                 host=args.host, port=args.port),
+                   "executed": False, "model_download_started": False})
+            return 0
+        if args.phase1_command == "preflight":
+            result = preflight_target(args.manifest, args.model_path,
+                                      probe_gpu=not args.skip_gpu_probe)
+            _emit(result)
+            return 0 if result["ready"] else 1
+        result = run_target_server(
+            args.manifest, args.model_path, args.output, host=args.host, port=args.port,
+            startup_timeout_s=args.startup_timeout, request_timeout_s=args.request_timeout,
+            shutdown_timeout_s=args.shutdown_timeout)
+        _emit(result)
+        return 0 if result["passed"] else 130 if result["status"] == "interrupted" else 1
 
     if args.command == "assets":
         from .assets import check_tokenizer_assets, download_tokenizer_assets, import_tokenizer_assets
