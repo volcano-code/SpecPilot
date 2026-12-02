@@ -26,7 +26,7 @@ GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner
 ## CI security
 - CPU CI uses GitHub-hosted runners.
 - GPU workflow is manual and uses dedicated `specpilot-gpu` self-hosted label.
-- The current GPU workflow validates the legacy v0.5.22 path only. The modern candidate adapter is pending.
+- The current GPU workflow validates the legacy v0.5.22 path only. The modern Target-only adapter and CPU failure fixtures are implemented; modern GPU execution remains pending.
 - The workflow references the `specpilot-gpu` environment; required reviewers and runner isolation must be configured separately before provisioning. Referencing the name alone does not configure protection.
 - Never use `pull_request_target` to execute untrusted PR code on a privileged runner.
 - Self-hosted GPU runners are isolated, have no production secrets and accept trusted branches only.
@@ -37,6 +37,7 @@ GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner
 - No personal prompts in telemetry by default.
 - Large model snapshots use immutable revisions and hashes.
 - CPU fixtures are never called GPU measurements.
+- Hosted CI retains modern Target-only fixture reports for success, identity mismatch, request timeout and forced cleanup under `phase1-runtime/`; the summary records artifact hashes and explicit fixture labels.
 - GPU reports record GPU, driver, CUDA, engine commit, model revision, quantization, backend, graph settings, memory and workload trace hash.
 
 ## Development loop

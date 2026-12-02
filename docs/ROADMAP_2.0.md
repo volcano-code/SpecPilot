@@ -45,7 +45,7 @@ Do not describe upstream functionality as original SpecPilot work.
 - First method: target-only, then in-checkpoint MTP via documented EAGLE/NEXTN path.
 - DSpark and DFlash2 are separate profiles; their block size is not EAGLE depth.
 - Resolve dependencies in an isolated environment; no weights in CPU CI.
-- Implemented: immutable candidate profiles, CPU-only compatibility inspection, and a separate SGLang v0.5.23 Target-only adapter with local-assets-only startup, health/server-info checks, one OpenAI-compatible completion, bounded SIGTERM shutdown and failure evidence.
+- Implemented: immutable candidate profiles, CPU-only compatibility inspection, and a separate SGLang v0.5.23 Target-only adapter with structural asset checks, owned localhost endpoints, resolved/live identity checks, bounded streaming plus usage validation, and cleanup of the owned Linux session after early exits or signals. CPU CI retains labelled success and failure reports and logs; these do not attest model/GPU execution.
 - Pending: complete dependency resolution/lock, installed source and model asset attestation, real RTX 5090 D target-only run, then MTP correctness and memory validation.
 - Gate: resolver passes, snapshot and model assets verified, target-only and MTP smoke pass on SM120 with logs and memory evidence.
 

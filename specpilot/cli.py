@@ -272,16 +272,16 @@ def build_parser() -> argparse.ArgumentParser:
     phase1_commands = phase1.add_subparsers(dest="phase1_command", required=True)
     for name, help_text in (
         ("command", "Print the pinned Target-only argv; do not execute"),
-        ("preflight", "Check local model assets, exact package pins and optional GPU identity"),
-        ("run", "Start the local server, wait for health, issue one completion and shut down"),
+        ("preflight", "Check local asset layout and package/GPU prerequisites; does not attest weights"),
+        ("run", "Run an owned streaming HTTP smoke with bounded cleanup and retained evidence"),
     ):
         action = phase1_commands.add_parser(name, help=help_text)
         action.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
-        action.add_argument("--model-path", required=True, help="Existing local directory with the pinned model snapshot")
+        action.add_argument("--model-path", required=True, help="Locally staged model snapshot; provenance must be checked separately")
         action.add_argument("--host", default="127.0.0.1")
         action.add_argument("--port", type=int, default=30000)
         if name == "preflight":
-            action.add_argument("--skip-gpu-probe", action="store_true")
+            action.add_argument("--skip-gpu-probe", action="store_true", help="Inspect CPU prerequisites only; result remains blocked for execution")
         if name == "run":
             action.add_argument("--output", required=True, help="New directory for logs and execution evidence")
             action.add_argument("--startup-timeout", type=float, default=900)
@@ -312,7 +312,7 @@ def _run(args: argparse.Namespace) -> int:
             return 0
         if args.phase1_command == "preflight":
             result = preflight_target(args.manifest, args.model_path,
-                                      probe_gpu=not args.skip_gpu_probe)
+                                      probe_gpu=not args.skip_gpu_probe, host=args.host, port=args.port)
             _emit(result)
             return 0 if result["ready"] else 1
         result = run_target_server(
@@ -320,7 +320,7 @@ def _run(args: argparse.Namespace) -> int:
             startup_timeout_s=args.startup_timeout, request_timeout_s=args.request_timeout,
             shutdown_timeout_s=args.shutdown_timeout)
         _emit(result)
-        return 0 if result["passed"] else 130 if result["status"] == "interrupted" else 1
+        return 0 if result["passed"] else result.get("exit_code", 130) if result["status"] == "interrupted" else 1
 
     if args.command == "assets":
         from .assets import check_tokenizer_assets, download_tokenizer_assets, import_tokenizer_assets

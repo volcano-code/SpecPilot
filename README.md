@@ -1,12 +1,12 @@
 # SpecPilot
 
-**Production-oriented inference engineering on SGLang, developed in the cloud and validated on real GPUs.**
+**Reproducible inference engineering on SGLang, with cloud-first development and explicit GPU validation gates.**
 
 SpecPilot combines reproducible serving experiments, observed-round cost models, version-bound worker integration, and a growing deployment compatibility layer. The planned service layer targets AI Coding, Agent and RAG workloads with bounded admission, deadlines, resource accounting and observable fallback.
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev2**. Phase 1 now includes strict deployment profiles, metadata inspection, and a modern v0.5.23 Target-only launch adapter with bounded health and completion checks. The adapter is CPU-tested; real SM120 execution remains pending.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev3**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes; real SM120 model execution remains pending.
 
 | Area | Implemented scope |
 | --- | --- |
@@ -14,7 +14,8 @@ The recovered v0.5.0 source and its original 407-test suite are now included. De
 | Legacy engine integration | Hash-guarded SGLang v0.5.22 worker/scheduler patch, observed-round collection, table/ridge policy bridge |
 | Data and lifecycle | Immutable datasets, group separation, environment binding, audited captures, controlled experiment stages |
 | Phase 1 compatibility | Pinned model/engine identity, separate target-only/MTP profiles, strict action contracts, metadata mismatch reports, modern Target-only adapter |
-| Cloud validation | Python 3.11/3.12 CPU contracts, localhost fixtures, CLI validation, wheel install outside the source tree |
+| Runtime reliability | Live endpoint ownership, resolved configuration checks, complete SSE/usage validation, signal handling, orphan-worker cleanup, retained failure evidence |
+| Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
 **No throughput improvement or production-readiness result is claimed.** A configuration pass, a CPU test pass, and a GPU smoke pass are distinct results. The candidate v0.5.23/NVFP4 profile does not enable the legacy v0.5.22 bridge.
@@ -36,6 +37,7 @@ python -m specpilot compatibility validate \
 
 python scripts/validate.py --output-dir ci-results/local
 python scripts/validate_cli.py --output-dir ci-results/local
+python scripts/validate_phase1_runtime.py --output-dir ci-results/phase1-runtime-local
 python scripts/validate_package.py
 ```
 
@@ -53,7 +55,7 @@ python -m specpilot compatibility inspect \
 
 Exit **0** means the requested contract check passed, **1** means runtime metadata is missing or mismatched, and **2** means invalid input or an operational error. A normal SGLang wheel may have no Git commit metadata: the source identity remains unresolved until separately attested. Even a metadata match keeps `gpu_validated=false` and `performance_claims_allowed=false`.
 
-The two Phase 1 manifests are candidate identity contracts, **not launcher configurations**. They describe a bounded one-request smoke target. The production concurrency envelope and method-specific GPU memory settings still need real measurements.
+The two Phase 1 manifests are candidate identity contracts. The modern adapter consumes the Target-only profile; neither profile is input for the legacy launcher. They describe a bounded one-request smoke target. The production concurrency envelope and method-specific GPU memory settings still need real measurements. A successful modern smoke sets `http_smoke_verified=true`; source, model-byte, GPU-execution and performance certification flags remain false until those separate gates are met.
 
 ## Development and evidence
 

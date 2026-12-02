@@ -56,12 +56,17 @@ def main() -> int:
             environment["PYTHONPATH"] = str(install_dir)
             environment["PYTHONNOUSERSITE"] = "1"
             environment.pop("SPECPILOT_BRIDGE_CONFIG", None)
+            command_only_model = Path(scratch) / "argv-only-model"
+            command_only_model.mkdir()
             commands = [
                 ["-m", "specpilot", "--version"],
                 ["-m", "specpilot", "compatibility", "validate", "--manifest",
                  str(ROOT / "configs/phase1_compatibility_manifest.json")],
                 ["-m", "specpilot", "compatibility", "validate", "--manifest",
                  str(ROOT / "configs/phase1_mtp_manifest.json")],
+                ["-m", "specpilot", "phase1", "command", "--manifest",
+                 str(ROOT / "configs/phase1_compatibility_manifest.json"),
+                 "--model-path", str(command_only_model)],
                 ["-m", "specpilot", "memory", "--batch", "1", "--input-tokens", "512", "--output-tokens", "128"],
                 ["-m", "specpilot", "engine", "command", "--config", str(ROOT / "configs/engine_5090_bridge_smoke.json"),
                  "--mode", "adaptive", "--bridge-config", str(ROOT / "configs/bridge_collect_step1.json"), "--json"],
@@ -69,12 +74,15 @@ def main() -> int:
                  "--mode", "target", "--count", "2", "--output", str(Path(scratch) / "cloud-job")],
                 ["-c", "import json, pathlib, specpilot; from specpilot.integrations.sglang_runtime import create_worker_bridge; "
                  "from specpilot import assets, binding, comparison, dataset, experiment; "
+                 "from specpilot import phase1_assets, phase1_http, phase1_process, phase1_runtime; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
                  "'disabled_bridge':create_worker_bridge(None,None) is None,'patch_id':PATCH_ID, "
                  "'modules_import_without_optional_dependencies': all(callable(f) for f in "
                  "[assets.check_tokenizer_assets, binding.validate_binding, comparison.compare_runs, "
-                 "dataset.check_dataset, experiment.experiment_status, experiment.preflight_experiment])}))"],
+                 "dataset.check_dataset, experiment.experiment_status, experiment.preflight_experiment, "
+                 "phase1_assets.check_local_model, phase1_http.stream_chat, phase1_process.stop_owned_process, "
+                 "phase1_runtime.run_target_server])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,

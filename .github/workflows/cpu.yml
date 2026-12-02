@@ -73,6 +73,11 @@ jobs:
       - name: CLI contracts
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: python scripts/validate_cli.py --output-dir "$SPECPILOT_CI_ROOT"
+      - name: Retain modern runtime success and failure evidence (CPU fixtures)
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python scripts/validate_phase1_runtime.py \
+            --output-dir "$SPECPILOT_CI_ROOT/phase1-runtime"
       - name: Cloud preparation and blocked-host contracts
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
@@ -120,6 +125,9 @@ jobs:
           This job checks source, localhost HTTP/SSE contracts, compatibility manifests,
           fixture experiment lifecycle, and the wheel installed outside the source tree.
           Current reports are retained in the run artifact, including on failure.
+          The phase1-runtime directory includes explicitly labelled CPU fixture
+          evidence for successful streaming, identity mismatch, request timeout,
+          and forced process cleanup. These are not GPU measurements.
 
           No SGLang installation, model download, CUDA execution, GPU compatibility,
           throughput measurement, or production-readiness certification is performed.

@@ -50,8 +50,9 @@ DSpark gamma and DFlash block size have separate schema contracts, but their dra
 | GitHub CPU execution | Read the actual linked Actions run; no archived report substituted |
 | Complete dependency resolution | Pending |
 | Installed source bytes / patch state | Pending for the modern engine |
-| Local model asset integrity | Pending; no weights downloaded |
-| Modern target-only bounded smoke adapter | Implemented; CPU-tested, GPU execution pending |
+| Local asset layout | Implemented: bounded JSON/tokenizer/index checks and referenced shard presence; no weight integrity claim |
+| Local model asset integrity | Pending; no weights downloaded or attested |
+| Modern target-only bounded smoke adapter | Implemented: owned endpoint, resolved/live identity, complete SSE/usage, bounded session cleanup and durable failure evidence; GPU execution pending |
 | RTX 5090 D target-only execution | Pending |
 | MTP execution, correctness and memory | Pending |
 | Multi-request serving envelope and performance | Pending |
