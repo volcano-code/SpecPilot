@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "operation": "verify_inventory",
+  "kind": "engine",
+  "scope": "python_source_files",
+  "repo": "sgl-project/sglang",
+  "revision": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+  "source_prefix": "python/sglang/",
+  "root_path": "/home/runner/work/SpecPilot/SpecPilot/.phase1-engine-source/python/sglang",
+  "inventory_sha256": "f3b63dd0c7a93c1b66bb0db5ceef47dfa951fd90c397bbc89f9b5891b90b2a65",
+  "manifest_sha256": "11ca4542e6552d281f44f1bb0042bdf372a0f0ff2fe084508955af6bbaaff164",
+  "recorded_at_utc": "2026-12-03T07:50:47.884560+00:00",
+  "status": "blocked",
+  "ready": false,
+  "files": [],
+  "blockers": [
+    {
+      "code": "symlink_directory_not_supported"
+    }
+  ],
+  "unexpected_paths": [],
+  "ignored_out_of_scope_entries": 0,
+  "expected_file_count": 4809,
+  "verified_file_count": 0,
+  "expected_bytes": 68917196,
+  "verified_bytes": 0,
+  "file_bytes_match_inventory": false,
+  "source_scope_verified": false,
+  "model_snapshot_files_verified": false,
+  "inventory_origin": "engine_github_git_tree",
+  "origin_is_declared_metadata": true,
+  "source_independently_attested": false,
+  "model_execution_verified": false,
+  "gpu_execution_verified": false,
+  "performance_claims_allowed": false,
+  "network_used": false,
+  "verification_boundary": "supplied inventory; local stable file observations; no post-check immutability",
+  "elapsed_s": 0.1774161420000837
+}

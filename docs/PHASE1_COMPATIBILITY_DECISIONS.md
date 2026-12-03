@@ -1,6 +1,6 @@
 # Phase 1 — model and engine compatibility
 
-**Evidence snapshot: 2026-12-03.** The recovered source, CPU workflow, compatibility checker and bounded modern Target-only adapter are implemented. Dependency resolution and source/model inventory tooling are now implemented; actual cloud results must be checked separately from fixture results. Installed-wheel attestation, local model asset integrity and real GPU execution remain separate gates.
+**Evidence snapshot: 2026-12-03.** The recovered source, CPU workflow, compatibility checker and bounded modern Target-only adapter are implemented. The [accepted cloud environment run](https://github.com/volcano-code/SpecPilot/actions/runs/47062454305) resolved 207 wheel packages, verified all 4,809 inventoried engine Python files and collected complete 19-file model metadata. [Full evidence and the lock](../environment/phase1/README.md) are committed. Installed-wheel attestation, local model asset integrity and real GPU execution remain separate gates.
 
 ## Pinned source identities
 
@@ -48,8 +48,8 @@ DSpark gamma and DFlash block size have separate schema contracts, but their dra
 | Engine/model declared source identity | Verified against primary sources |
 | CPU configuration/action contracts | Implemented and covered by unit/CLI tests |
 | GitHub CPU execution | Read the actual linked Actions run; no archived report substituted |
-| Complete dependency resolution | Implemented bounded hashed resolver; actual cloud result is recorded per Actions run |
-| Source checkout Python bytes | Implemented complete Git inventory comparison; actual cloud checkout is verified separately |
+| Complete dependency resolution | Actual Linux/Python 3.12 cloud run passed; 207 packages, 4,553 distribution hashes, all exact candidate pins matched |
+| Source checkout Python bytes | Actual pinned checkout passed for all 4,809 inventoried files; installed-wheel equivalence remains separate |
 | Installed source bytes / patch state | Pending for the modern wheel/native libraries; checkout verification does not establish wheel equivalence |
 | Local asset layout | Implemented: bounded JSON/tokenizer/index checks and referenced shard presence; no weight integrity claim |
 | Local model asset integrity | Pending; no weights downloaded or attested |

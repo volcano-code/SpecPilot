@@ -178,8 +178,14 @@ checkout. It retains evidence even when resolution or metadata collection fails.
 A blocked network/dependency gate is reported as a failed job, not relabelled as
 successful environment qualification.
 
-Actual run links and accepted lock/inventory fingerprints are recorded in the
-implementation PR and any reviewed `environment/phase1` evidence snapshot.
+The accepted [2026-12-03 evidence snapshot](../environment/phase1/README.md)
+preserves the result of [run 47062454305](https://github.com/volcano-code/SpecPilot/actions/runs/47062454305):
+207 resolved packages with 4,553 distribution hashes, all 4,809 inventoried
+engine Python files verified, and complete 19-file model metadata collected.
+Both environment jobs passed. Full original source/model evidence, the resolver
+record and the usable lock are committed so Actions artifact expiry does not
+erase the accepted baseline. Earlier blocked attempts are retained and explained.
+
 Remaining gates are installed-wheel/source packaging verification, complete local
 model-byte verification, native/CUDA loading, and real RTX 5090 D Target-only
 execution before MTP qualification.

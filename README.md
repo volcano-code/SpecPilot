@@ -6,7 +6,7 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev4**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes. The next environment gate now has a bounded hashed dependency resolver, full installed-version drift checks, pinned metadata collection and streaming source/model byte verification. Real SM120 model execution remains pending.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev4**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes. The environment gate adds a bounded hashed resolver, full installed-version drift checks, pinned metadata collection and streaming byte verification. An [accepted real cloud run](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. Installed-wheel qualification and real SM120 model execution remain pending.
 
 | Area | Implemented scope |
 | --- | --- |
