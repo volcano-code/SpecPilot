@@ -276,7 +276,7 @@ def _execute(command: list[str], environment: dict, root: Path, deadline: float,
 def build_install_command(uv: str, lock: str, python: str, python_version: str) -> list[str]:
     return [uv, "--no-config", "pip", "sync", lock, "--python", python,
             "--python-version", python_version, "--python-platform", TARGET_PLATFORM,
-            "--require-hashes", "--only-binary", ":all:", "--no-build", "--no-sources",
+            "--require-hashes", "--only-binary", ":all:", "--no-sources",
             "--default-index", DEFAULT_INDEX, "--index-strategy", "first-index",
             "--keyring-provider", "disabled", "--link-mode", "hardlink", "--strict",
             "--no-managed-python", "--no-python-downloads", "--color", "never", "--no-progress"]

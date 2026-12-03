@@ -174,10 +174,11 @@ raise SystemExit('Unknown fixture command')
         self.assertTrue(report["passed"])
         commands = [json.loads(line) for line in (output / "fixture-commands.jsonl").read_text().splitlines()]
         sync = next(args for args in commands if "sync" in args)
-        for flag in ("--require-hashes", "--only-binary", "--no-build", "--no-config", "--no-sources", "--strict"):
+        for flag in ("--require-hashes", "--only-binary", "--no-config", "--no-sources", "--strict"):
             self.assertIn(flag, sync)
         self.assertEqual(sync[sync.index("--python-platform") + 1], "x86_64-manylinux_2_34")
         self.assertEqual(sync[sync.index("--only-binary") + 1], ":all:")
+        self.assertNotIn("--no-build", sync)  # uv rejects these equivalent options together.
         self.assertEqual(sync[sync.index("--default-index") + 1], "https://pypi.org/simple")
         self.assertEqual(sync[sync.index("--link-mode") + 1], "hardlink")
         self.assertEqual(sync[sync.index("--python") + 1], str(output / "env/bin/python"))
