@@ -172,6 +172,12 @@ its profile, run report and server log. Negative cases must fail for the expecte
 reason; a different crash cannot satisfy the validation. All fixture evidence is
 labelled and keeps model/GPU/performance claims false.
 
+## Environment preparation
+
+The [environment tooling](PHASE1_ENVIRONMENT.md) provides hashed dependency resolution,
+full installed-version inspection and pinned source/model byte comparison. These
+results remain separate from this HTTP adapter's run evidence.
+
 ## Next gate
 
 1. Resolve and freeze the complete SGLang dependency graph in an isolated cloud

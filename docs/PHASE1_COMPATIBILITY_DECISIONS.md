@@ -1,6 +1,6 @@
 # Phase 1 — model and engine compatibility
 
-**Evidence snapshot: 2026-12-02.** The recovered source, CPU workflow, compatibility checker and bounded modern Target-only adapter are implemented. Complete engine dependency resolution, installed-source attestation, model asset integrity and real GPU execution remain pending.
+**Evidence snapshot: 2026-12-03.** The recovered source, CPU workflow, compatibility checker and bounded modern Target-only adapter are implemented. Dependency resolution and source/model inventory tooling are now implemented; actual cloud results must be checked separately from fixture results. Installed-wheel attestation, local model asset integrity and real GPU execution remain separate gates.
 
 ## Pinned source identities
 
@@ -48,14 +48,17 @@ DSpark gamma and DFlash block size have separate schema contracts, but their dra
 | Engine/model declared source identity | Verified against primary sources |
 | CPU configuration/action contracts | Implemented and covered by unit/CLI tests |
 | GitHub CPU execution | Read the actual linked Actions run; no archived report substituted |
-| Complete dependency resolution | Pending |
-| Installed source bytes / patch state | Pending for the modern engine |
+| Complete dependency resolution | Implemented bounded hashed resolver; actual cloud result is recorded per Actions run |
+| Source checkout Python bytes | Implemented complete Git inventory comparison; actual cloud checkout is verified separately |
+| Installed source bytes / patch state | Pending for the modern wheel/native libraries; checkout verification does not establish wheel equivalence |
 | Local asset layout | Implemented: bounded JSON/tokenizer/index checks and referenced shard presence; no weight integrity claim |
 | Local model asset integrity | Pending; no weights downloaded or attested |
 | Modern target-only bounded smoke adapter | Implemented: owned endpoint, resolved/live identity, complete SSE/usage, bounded session cleanup and durable failure evidence; GPU execution pending |
 | RTX 5090 D target-only execution | Pending |
 | MTP execution, correctness and memory | Pending |
 | Multi-request serving envelope and performance | Pending |
+
+See [environment preparation and evidence semantics](PHASE1_ENVIRONMENT.md) for commands and the distinction between dependency, source-checkout, installed-wheel and model-byte checks.
 
 ## Primary sources
 

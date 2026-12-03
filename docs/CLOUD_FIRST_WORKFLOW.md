@@ -25,6 +25,7 @@ GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner
 
 ## CI security
 - CPU CI uses GitHub-hosted runners.
+- The separate `Phase 1 environment` workflow resolves a Python 3.12/Linux wheel graph and collects pinned upstream metadata on hosted Ubuntu 24.04. Its source checkout is read for byte verification; no model weights or engine dependencies are installed. Environment evidence is retained for 30 days, including blocked attempts.
 - GPU workflow is manual and uses dedicated `specpilot-gpu` self-hosted label.
 - The current GPU workflow validates the legacy v0.5.22 path only. The modern Target-only adapter and CPU failure fixtures are implemented; modern GPU execution remains pending.
 - The workflow references the `specpilot-gpu` environment; required reviewers and runner isolation must be configured separately before provisioning. Referencing the name alone does not configure protection.

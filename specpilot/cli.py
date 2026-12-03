@@ -270,6 +270,24 @@ def build_parser() -> argparse.ArgumentParser:
     _output(decide)
     phase1 = commands.add_parser("phase1", help="Modern SGLang v0.5.23 Target-only adapter; separate from legacy v0.5.22")
     phase1_commands = phase1.add_subparsers(dest="phase1_command", required=True)
+    resolve = phase1_commands.add_parser("resolve", help="Resolve a hashed Linux wheel dependency lock; never install packages")
+    resolve.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
+    resolve.add_argument("--output", required=True, help="New directory for the lock and resolver evidence")
+    resolve.add_argument("--uv", default="uv", help="Existing uv executable")
+    resolve.add_argument("--python-version", default="3.12")
+    resolve.add_argument("--timeout", type=float, default=600)
+    locked = phase1_commands.add_parser("check-lock", help="Compare all installed distribution versions with a bound dependency lock")
+    locked.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
+    locked.add_argument("--lock", required=True)
+    locked.add_argument("--resolution", required=True, help="Resolver evidence associated with the lock")
+    _output(locked)
+    verify = phase1_commands.add_parser("verify", help="Read-only byte verification against a pinned source/model inventory")
+    verify.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
+    verify.add_argument("--kind", required=True, choices=("engine", "model"))
+    verify.add_argument("--inventory", required=True)
+    verify.add_argument("--root", required=True, help="Source package directory or full model snapshot directory")
+    verify.add_argument("--timeout", type=float, default=3600)
+    _output(verify)
     for name, help_text in (
         ("command", "Print the pinned Target-only argv; do not execute"),
         ("preflight", "Check local asset layout and package/GPU prerequisites; does not attest weights"),
@@ -304,6 +322,31 @@ def _run(args: argparse.Namespace) -> int:
         return 0 if result["status"] in {"manifest_valid", "metadata_match"} else 1
 
     if args.command == "phase1":
+        if args.phase1_command == "resolve":
+            from .phase1_dependencies import resolve_dependencies
+            result = resolve_dependencies(args.manifest, args.output, uv_executable=args.uv,
+                                          python_version=args.python_version, timeout_s=args.timeout)
+            _emit(result)
+            return 0 if result["passed"] else result.get("exit_code", 130) if result["status"] == "interrupted" else 1
+        if args.phase1_command == "check-lock":
+            from .phase1_dependencies import inspect_locked_environment
+            if args.output and Path(args.output).resolve() in {
+                    Path(path).resolve() for path in (args.manifest, args.lock, args.resolution)}:
+                raise ValueError("Lock-check output must not overwrite its inputs")
+            result = inspect_locked_environment(args.lock, args.resolution, args.manifest)
+            _emit(result, args.output)
+            return 0 if result["ready"] else 1
+        if args.phase1_command == "verify":
+            from .phase1_integrity import verify_inventory
+            if args.output:
+                output = Path(args.output).resolve()
+                if (output in {Path(args.manifest).resolve(), Path(args.inventory).resolve()}
+                        or output.is_relative_to(Path(args.root).resolve())):
+                    raise ValueError("Verification output must be outside the verified files and input metadata")
+            result = verify_inventory(args.inventory, args.root, args.manifest, args.kind,
+                                      timeout_s=args.timeout)
+            _emit(result, args.output)
+            return 0 if result["ready"] else 1
         from .phase1_runtime import build_target_command, preflight_target, run_target_server
         if args.phase1_command == "command":
             _emit({"argv": build_target_command(args.manifest, args.model_path,

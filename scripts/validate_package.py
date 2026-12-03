@@ -58,6 +58,20 @@ def main() -> int:
             environment.pop("SPECPILOT_BRIDGE_CONFIG", None)
             command_only_model = Path(scratch) / "argv-only-model"
             command_only_model.mkdir()
+            fixture_source = Path(scratch) / "source-fixture"
+            fixture_source.mkdir()
+            fixture_bytes = b"VALUE = 1\n"
+            (fixture_source / "fixture.py").write_bytes(fixture_bytes)
+            profile = json.loads((ROOT / "configs/phase1_compatibility_manifest.json").read_text())
+            fixture_inventory = Path(scratch) / "inventory.json"
+            fixture_inventory.write_text(json.dumps({
+                "schema_version": 1, "kind": "engine", "repo": profile["engine"]["repo"],
+                "revision": profile["engine"]["revision"], "origin": "engine_github_git_tree",
+                "scope": "python_source_files", "source_prefix": "python/sglang/", "complete": True,
+                "files": [{"path": "fixture.py", "size": len(fixture_bytes), "digest": {
+                    "algorithm": "git_blob_sha1", "value": hashlib.sha1(
+                        b"blob " + str(len(fixture_bytes)).encode() + b"\0" + fixture_bytes).hexdigest()}}],
+            }))
             commands = [
                 ["-m", "specpilot", "--version"],
                 ["-m", "specpilot", "compatibility", "validate", "--manifest",
@@ -67,6 +81,9 @@ def main() -> int:
                 ["-m", "specpilot", "phase1", "command", "--manifest",
                  str(ROOT / "configs/phase1_compatibility_manifest.json"),
                  "--model-path", str(command_only_model)],
+                ["-m", "specpilot", "phase1", "verify", "--manifest",
+                 str(ROOT / "configs/phase1_compatibility_manifest.json"), "--kind", "engine",
+                 "--inventory", str(fixture_inventory), "--root", str(fixture_source)],
                 ["-m", "specpilot", "memory", "--batch", "1", "--input-tokens", "512", "--output-tokens", "128"],
                 ["-m", "specpilot", "engine", "command", "--config", str(ROOT / "configs/engine_5090_bridge_smoke.json"),
                  "--mode", "adaptive", "--bridge-config", str(ROOT / "configs/bridge_collect_step1.json"), "--json"],
@@ -75,6 +92,7 @@ def main() -> int:
                 ["-c", "import json, pathlib, specpilot; from specpilot.integrations.sglang_runtime import create_worker_bridge; "
                  "from specpilot import assets, binding, comparison, dataset, experiment; "
                  "from specpilot import phase1_assets, phase1_http, phase1_process, phase1_runtime; "
+                 "from specpilot import phase1_dependencies, phase1_integrity; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
                  "'disabled_bridge':create_worker_bridge(None,None) is None,'patch_id':PATCH_ID, "
@@ -82,7 +100,8 @@ def main() -> int:
                  "[assets.check_tokenizer_assets, binding.validate_binding, comparison.compare_runs, "
                  "dataset.check_dataset, experiment.experiment_status, experiment.preflight_experiment, "
                  "phase1_assets.check_local_model, phase1_http.stream_chat, phase1_process.stop_owned_process, "
-                 "phase1_runtime.run_target_server])}))"],
+                 "phase1_runtime.run_target_server, phase1_dependencies.inspect_locked_environment, "
+                 "phase1_integrity.verify_inventory])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,
