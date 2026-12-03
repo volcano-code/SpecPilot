@@ -16,6 +16,7 @@ The recovered v0.5.0 source and its original 407-test suite are now included. De
 | Phase 1 compatibility | Pinned model/engine identity, separate target-only/MTP profiles, strict action contracts, metadata mismatch reports, modern Target-only adapter |
 | Environment preparation | Hashed wheel resolution, full lock inspection, pinned source/model inventories and read-only byte comparison; source-checkout scope is separate from installed-wheel equivalence |
 | Installed engine qualification | Bounded wheel-only installation, exact distribution/version checks, RECORD byte consistency, version-bound packaged-source comparison, CPU native checks and explicit driver diagnostics |
+| Reproducible package layout | Hash-bound isolation of the DLPack/FlashInfer top-level file collision, unchanged original RECORDs, final dependency checks through the target interpreter |
 | Runtime reliability | Live endpoint ownership, resolved configuration checks, complete SSE/usage validation, signal handling, orphan-worker cleanup, retained failure evidence |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |

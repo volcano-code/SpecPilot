@@ -96,7 +96,7 @@ def main() -> int:
                  "from specpilot import assets, binding, comparison, dataset, experiment; "
                  "from specpilot import phase1_assets, phase1_http, phase1_process, phase1_runtime; "
                  "from specpilot import phase1_dependencies, phase1_integrity; "
-                 "from specpilot import phase1_install, phase1_wheels, phase1_native; "
+                 "from specpilot import phase1_install, phase1_wheels, phase1_native, phase1_layout; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
                  "'disabled_bridge':create_worker_bridge(None,None) is None,'patch_id':PATCH_ID, "
@@ -106,7 +106,8 @@ def main() -> int:
                  "phase1_assets.check_local_model, phase1_http.stream_chat, phase1_process.stop_owned_process, "
                  "phase1_runtime.run_target_server, phase1_dependencies.inspect_locked_environment, "
                  "phase1_integrity.verify_inventory, phase1_install.install_locked_environment, "
-                 "phase1_wheels.audit_installed_environment, phase1_native.probe_native_environment])}))"],
+                 "phase1_wheels.audit_installed_environment, phase1_native.probe_native_environment, "
+                 "phase1_layout.isolate_known_package_conflict])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,

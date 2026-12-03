@@ -289,6 +289,7 @@ def build_parser() -> argparse.ArgumentParser:
     install.add_argument("--output", required=True, help="New directory for the environment and installation evidence")
     install.add_argument("--uv", default="uv")
     install.add_argument("--python", default=sys.executable, help="Existing interpreter; never downloaded or modified")
+    install.add_argument("--checker-python", default=sys.executable, help="Controller interpreter with pip 26.2.2 for final dependency checks")
     install.add_argument("--timeout", type=float, default=1800)
     install.add_argument("--min-free-gib", type=float, default=2)
     install.add_argument("--min-start-free-gib", type=float, default=10)
@@ -367,6 +368,7 @@ def _run(args: argparse.Namespace) -> int:
             result = install_locked_environment(
                 args.manifest, args.lock, args.resolution, args.output,
                 uv_executable=args.uv, python_executable=args.python, timeout_s=args.timeout,
+                checker_python_executable=args.checker_python,
                 min_free_bytes=int(args.min_free_gib * GIB),
                 min_start_free_bytes=int(args.min_start_free_gib * GIB),
                 max_storage_bytes=int(args.max_storage_gib * GIB))

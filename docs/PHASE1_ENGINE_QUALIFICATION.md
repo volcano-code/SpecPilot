@@ -19,7 +19,7 @@ endpoint, or request a CUDA-kernel workload. No paid GPU runner is required.
 | Installation | Wheel-only hash-locked sync, dependency check, exact versions and no extra distributions | Observed installer execution, not native ABI compatibility |
 | Installed RECORD | Every locked distribution's hashed files match its RECORD | Self-consistency of installed metadata and bytes; not independent archive attestation |
 | Engine Python source | All non-excluded reference files match Git blob identity; generated file is separately reported | Version-bound Python packaging scope, not all native libraries or all Git files |
-| Required CPU operations | Torch matrix multiplication, local tokenizer encoding, safetensors round trip, SGLang package import | No model inference or GPU correctness claim |
+| Required CPU operations | Torch matrix multiplication, local tokenizer encoding, safetensors round trip, SGLang package import, DLPack CPU interoperability | No model inference or GPU correctness claim |
 | Native diagnostics | Import succeeds or a narrowly recognized missing-driver/device condition is recorded | An ABI error, missing dependency, crash, timeout or guarded operation blocks qualification |
 | Network isolation | Parent and all probe reports identify a different network namespace and the intended interpreter | Applies to the hosted native-probe step; the reusable Python API alone is not an OS sandbox |
 
@@ -35,13 +35,16 @@ python -m specpilot phase1 install \
   --lock environment/phase1/python312/requirements.lock \
   --resolution environment/phase1/python312/resolution.json \
   --python /path/to/python3.12 --uv /path/to/uv \
+  --checker-python /path/to/controller-with-pip/bin/python \
   --timeout 1800 --min-start-free-gib 10 --min-free-gib 2 \
   --max-storage-gib 16 --output ci-results/engine-install
 ```
 
 The standalone equivalent is `scripts/install_phase1_environment.py` with
-`--output-dir`. The selected Python and uv must already exist. GitHub pins uv
-to 0.13.9. The output must not exist; the installer never reuses an existing
+`--output-dir`. The selected Python, uv and controller with pip must already
+exist. GitHub pins uv to 0.13.9 and the external checker to pip 26.2.2. The
+checker is outside the engine environment; pip is never seeded as an extra
+engine distribution. The output must not exist; the installer never reuses an existing
 environment. Successful and failed runs retain `install.json`, exact input
 copies, bounded stage logs, the interpreter inspections and `env/bin/python`.
 
@@ -61,10 +64,51 @@ must be measured; runner advertising is not a capacity guarantee. A total
 deadline and the existing owned-session supervisor bound child execution and
 clean up workers on timeout or signals. Logs and failure reports are retained.
 
-The installer then runs `uv pip check` and inspects every installed distribution
+The installer runs `uv pip check` on the initial flat installation, applies the
+explicit package layout described below, and checks the effective environment
+using the external controller's `pip --python TARGET check`. It then inspects
+every installed distribution in the main and approved additional site directory
 using the new interpreter. Exact package names/versions, no duplicates/extras,
 the expected venv prefix and disabled user site are required. `passed=true`
-at this stage means installation and metadata checks passed only.
+at this stage means installation, layout and metadata checks passed only.
+
+## Preserve both wheels when a top-level path collides
+
+The first real installation passed dependency metadata checks but failed its
+byte audit. Two unchanged official wheels install different files at the same
+top-level path:
+
+| Distribution | `build_backend.py` bytes | File SHA-256 |
+| --- | ---: | --- |
+| `flashinfer-python==0.7.2` | 48,458 | `54a69428da79de604d4b7d21d96cfa7574ca37c48191bcd391669af5cb28b20d` |
+| `torch-c-dlpack-ext==0.1.5` | 3,802 | `59480145c7bb8be2bb86d4dda092763953d22d550056ff03bfe704b5af204f89` |
+
+Both original wheel archives match the frozen lock; their own RECORDs are
+internally correct. A flat installation overwrote the FlashInfer file. Full
+source/member evidence is retained with the [failed run](../environment/phase1/installation/initial-blockers/packaging-driver/README.md).
+
+The installer applies a narrowly bound layout policy for these versions and
+file hashes. It places the complete small DLPack distribution, its unchanged
+RECORD and its own backend file into a dedicated site directory at the same
+depth as the main `site-packages`. It restores FlashInfer's exact original
+backend bytes from this installation's private uv cache and adds a path-only
+`.pth` entry. The extension's package-relative native-library paths are
+preserved. No dependency version or original RECORD is rewritten; the final
+byte audit still requires every locked distribution to pass.
+
+The layout report retains the planned/moved paths, metadata and RECORD hashes,
+approved extra site path and `.pth` identity. Unknown versions, unexpected files,
+changed inputs, pre-existing destinations and unsafe paths block the operation.
+Failed attempts remain unqualified and retain their evidence.
+
+**Use the managed installer to recreate this environment.** uv 0.13.9's
+`pip check/list/sync` does not follow the added path-only `.pth` directory.
+Running a new full sync against the finished environment can reinstall a second
+copy and recreate the collision. This is why the flat uv dependency check is
+recorded before layout, and the final check uses pinned external pip against
+the target interpreter's actual import paths. The checker does not add pip to
+the 207-package engine. `phase1 check-lock` and `phase1 audit-install` remain
+the read-only checks for the completed managed layout.
 
 ## Audit the environment with its interpreter
 
@@ -120,13 +164,22 @@ python -m specpilot phase1 native-probe \
   --output ci-results/native-probes
 ```
 
-The fixed suite runs each probe in its own owned child process. Its required
-CPU checks use tiny local data. Diagnostic imports cover torchaudio,
+The fixed nine-probe suite runs each check in its own owned child process. Its
+five required CPU checks use tiny local data. The DLPack check explicitly imports
+the isolated distribution and records its origin before testing a CPU round trip.
+Four diagnostic imports cover torchaudio,
 torchvision, sgl_kernel and FlashInfer. A specific missing GPU driver/library or
 device can produce `hardware_blocked`; generic ImportError, undefined symbol,
 unsupported operation, crash or timeout cannot be converted to a passing skip.
 If required CPU checks pass and all diagnostics pass or are hardware-blocked,
 the suite can report `cpu_passed_hardware_pending`. GPU readiness remains false.
+
+SGLang Kernel 0.4.10 aggregates several loader failures into a new ImportError.
+Its narrowly bound missing-driver classification requires the exact loader
+source hash, package origin and version, expected candidate paths, an independent
+`libcuda.so.1` load failure and the complete known aggregate error. An additional
+ABI error or missing non-driver dependency still blocks the probe. Historical
+reports lacking this extra evidence are not retrospectively marked as passed.
 
 Children disable bytecode writes and use fresh cache directories, bounded
 stdout/stderr/result channels and deadlines. A dedicated result pipe prevents
@@ -146,8 +199,10 @@ workflow records OS isolation in a separate `network-isolation.json` report.
 
 Actions uploads reports, exact inputs, inventory provenance and bounded logs
 for 30 days, including on failure. The venv, downloaded wheels and private
-caches are never uploaded. Accepted evidence is also committed as a reviewed
-snapshot so expiry does not erase the result. A failing installation, audit or
+caches are never uploaded. Selected public acceptance facts, package hashes
+and check counts are committed as a reviewed snapshot. Host paths, environment
+context and raw runtime logs remain in the Actions artifact and are not copied
+to the public source repository. A failing installation, audit or
 non-hardware native check fails the job rather than being masked by artifact
 upload or summary steps.
 

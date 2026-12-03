@@ -37,7 +37,7 @@ def main() -> int:
     sys.stdout.write(output)
     report = {
         "schema_version": 1, "specpilot_version": __version__, "recorded_at_utc": started_at,
-        "scope": "CPU contracts, actual localhost HTTP/SSE fixtures, exact upstream source patch, real upstream AdaptiveController with CPU worker fixtures, cloud process lifecycle, bound models, group/tokenizer preparation, replicated statistics and frozen experiment fixtures; pinned asset staging, two-environment preflight, Unicode JSONL and atomic data publication, extracted-release integrity",
+        "scope": "CPU contracts, actual localhost HTTP/SSE fixtures, exact upstream source patch, real upstream AdaptiveController with CPU worker fixtures, cloud process lifecycle, bound models, group/tokenizer preparation, replicated statistics and frozen experiment fixtures; pinned asset staging, two-environment preflight, Unicode JSONL and atomic data publication, extracted-release integrity; bounded installation and package-layout fixtures, installed-file audits and isolated native-probe subprocess fixtures",
         "python_version": platform.python_version(), "platform": platform.system(),
         "tests": {"run": result.testsRun, "failures": len(result.failures),
                   "errors": len(result.errors), "skipped": len(result.skipped),

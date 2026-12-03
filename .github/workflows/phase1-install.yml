@@ -93,8 +93,9 @@ jobs:
               'source_revision': inventory['revision'], 'file_count': len(inventory['files']),
               'independently_attested': False})
           PY
-      - name: Install the pinned installer tool only
-        run: python -m pip install --disable-pip-version-check 'uv==0.13.9'
+      - name: Install pinned environment tooling outside the engine environment
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary :all: 'uv==0.13.9' 'pip==26.2.2'
       - name: Install and check the entire frozen wheel environment
         id: install
         run: |
@@ -103,7 +104,7 @@ jobs:
             --lock environment/phase1/python312/requirements.lock \
             --resolution environment/phase1/python312/resolution.json \
             --output-dir "$SPECPILOT_INSTALL_ROOT/install" \
-            --python "$(command -v python)" --timeout 1800 \
+            --python "$(command -v python)" --checker-python "$(command -v python)" --timeout 1800 \
             --min-start-free-gib 10 --min-free-gib 2 --max-storage-gib 16
       - name: Audit installed RECORD files and immutable engine Python source
         id: audit
@@ -170,6 +171,7 @@ jobs:
             ${{ env.SPECPILOT_INSTALL_ROOT }}/install/install.json
             ${{ env.SPECPILOT_INSTALL_ROOT }}/install/host-inspection.json
             ${{ env.SPECPILOT_INSTALL_ROOT }}/install/installed-inspection.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/install/layout.json
             ${{ env.SPECPILOT_INSTALL_ROOT }}/install/inputs/
             ${{ env.SPECPILOT_INSTALL_ROOT }}/install/logs/
             ${{ env.SPECPILOT_INSTALL_ROOT }}/audit.json
@@ -198,7 +200,9 @@ jobs:
                                    ('Native CPU checks', native.get('status', 'no report'))):
                   stream.write(f'- {label}: {value}\n')
               stream.write('\nThe environment is a fresh wheel-only installation of the accepted '
-                           'hash lock. RECORD consistency and independently inventoried Python source '
+                           'hash lock with a recorded version-bound package layout. Original wheel '
+                           'RECORDs are preserved, and final dependencies are checked with external '
+                           'pip against the effective interpreter paths. RECORD consistency and independently inventoried Python source '
                            'are separate checks. Native probes run without a network interface. '
                            'A specific missing GPU driver can defer a diagnostic; an unexplained import '
                            'or ABI failure blocks this CPU gate. No model weights are downloaded; '

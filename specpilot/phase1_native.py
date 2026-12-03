@@ -32,7 +32,12 @@ MAX_LOG_BYTES = 256 * 1024
 MAX_RESULT_BYTES = 64 * 1024
 MAX_CACHE_BYTES = 256 * 1024 * 1024
 MAX_SINGLE_FILE_BYTES = 128 * 1024 * 1024
-_SUITE = "phase1-native-cpu-v1"
+_SUITE = "phase1-native-cpu-v2"
+# sglang_kernel-0.4.10-cp310-abi3-manylinux2014_x86_64.whl, pinned wheel
+# SHA-256 043cbe4a10e7887ea1b25599b729ff1ce115a0d5217b2c177aff9f9ae5327724.
+# This is the wheel's sgl_kernel/load_utils.py digest, also verified against
+# its RECORD. Its loader joins caught exceptions into one new ImportError.
+_SGL_KERNEL_0410_LOADER_SHA256 = "70759ca793c2bd60b5d5f6eb5727d770db6a33fc89ff4806f7be50d5423a637d"
 _PROBES = (
     ("torch_cpu", "required_cpu", """
 import torch
@@ -45,6 +50,27 @@ assert torch.equal(actual, torch.tensor([[19., 22.], [43., 50.]], device='cpu'))
 detail = {'module': 'torch', 'module_file': torch.__file__,
           'version': torch.__version__, 'compiled_cuda_version': torch.version.cuda,
           'operation': 'cpu_float32_matrix_multiply', 'result': actual.tolist()}
+"""),
+    ("torch_c_dlpack_ext_cpu", "required_cpu", """
+import importlib.metadata
+from pathlib import Path
+import torch
+import torch_c_dlpack_ext
+from torch.utils import dlpack
+torch.set_num_threads(1)
+distribution = importlib.metadata.distribution('torch-c-dlpack-ext')
+package_dir = Path(distribution.locate_file('torch_c_dlpack_ext')).resolve()
+module_file = Path(torch_c_dlpack_ext.__file__).resolve()
+assert module_file.parent == package_dir
+expected = torch.arange(6, dtype=torch.float32, device='cpu').reshape(2, 3)
+actual = dlpack.from_dlpack(dlpack.to_dlpack(expected))
+assert expected.device.type == 'cpu' and actual.device.type == 'cpu'
+assert torch.equal(actual, expected)
+assert actual.data_ptr() == expected.data_ptr()
+detail = {'module': 'torch_c_dlpack_ext', 'module_file': str(module_file),
+          'version': distribution.version, 'distribution_package_dir': str(package_dir),
+          'torch_version': torch.__version__, 'operation': 'cpu_dlpack_roundtrip',
+          'shape': list(actual.shape), 'sum': float(actual.sum()), 'shared_storage': True}
 """),
     ("tokenizers_cpu", "required_cpu", """
 import tokenizers
@@ -88,10 +114,42 @@ detail = {'module': 'torchvision', 'module_file': torchvision.__file__,
           'version': torchvision.__version__, 'operation': 'package_import_only'}
 """),
     ("sgl_kernel_import", "native_diagnostic", """
+import ctypes
+import glob
+import hashlib
 import importlib.metadata
-import sgl_kernel
-detail = {'module': 'sgl_kernel', 'module_file': sgl_kernel.__file__,
-          'version': importlib.metadata.version('sglang-kernel'), 'operation': 'package_import_only'}
+import importlib.util
+import os
+import sys
+from pathlib import Path
+distribution = importlib.metadata.distribution('sglang-kernel')
+package_dir = Path(distribution.locate_file('sgl_kernel')).resolve()
+with (package_dir / 'load_utils.py').open('rb') as stream:
+    loader_source = stream.read(64 * 1024 + 1)
+if len(loader_source) > 64 * 1024:
+    raise ValueError('SGL Kernel loader exceeds the bounded source fingerprint size')
+module_spec = importlib.util.find_spec('sgl_kernel')
+detail = {'module': 'sgl_kernel', 'version': distribution.version,
+          'operation': 'package_import_only', 'package_dir': str(package_dir),
+          'module_spec_origin': str(Path(module_spec.origin).resolve()) if module_spec and module_spec.origin else None,
+          'loader_source_sha256': hashlib.sha256(loader_source).hexdigest()}
+try:
+    import sgl_kernel
+except ImportError:
+    detail['architecture_candidates'] = sorted(glob.glob(str(package_dir / 'sm100' / 'common_ops.*')))
+    detail['fallback_candidates'] = sorted(glob.glob(str(package_dir / 'common_ops.*')))
+    detail['torch_cuda_version'] = getattr(getattr(sys.modules.get('torch'), 'version', None), 'cuda', None)
+    try:
+        ctypes.CDLL('libcuda.so.1', mode=os.RTLD_LOCAL | os.RTLD_NOW)
+    except OSError as driver_error:
+        detail['driver_library_probe'] = {'library': 'libcuda.so.1', 'status': 'blocked',
+                                          'error_type': type(driver_error).__name__,
+                                          'error_message': str(driver_error)}
+    else:
+        detail['driver_library_probe'] = {'library': 'libcuda.so.1', 'status': 'loaded',
+                                          'error_type': None, 'error_message': None}
+    raise
+detail['module_file'] = sgl_kernel.__file__
 """),
     ("flashinfer_import", "native_diagnostic", """
 import importlib.metadata
@@ -138,6 +196,7 @@ record = {'schema_version': 1, 'probe_id': probe_id, 'role': role, 'status': 'bl
                           'base_prefix': sys.base_prefix, 'version': list(sys.version_info[:3])},
           'network_namespace': os.readlink('/proc/self/ns/net'),
           'detail': {}, 'error_type': None, 'error_message': None}
+namespace = {}
 try:
     # -S postpones .pth/sitecustomize execution until the Python audit policy is
     # installed. site.main() also restores the actual venv prefix on Python 3.12.
@@ -146,7 +205,6 @@ try:
     record['interpreter'].update(executable=sys.executable, prefix=sys.prefix, base_prefix=sys.base_prefix)
     if denied:
         raise ProbeOperationBlocked('Environment startup attempted a guarded operation')
-    namespace = {}
     exec(compile(program, '<specpilot-fixed-native-probe>', 'exec'), namespace)
     if denied:
         raise ProbeOperationBlocked('An imported package attempted a guarded operation')
@@ -156,6 +214,8 @@ try:
     record.update(status='passed', detail=detail)
 except BaseException as exc:
     record.update(error_type=type(exc).__name__, error_message=str(exc)[:8192])
+    if isinstance(namespace.get('detail'), dict):
+        record['detail'] = namespace['detail']
     traceback.print_exc(limit=15)
 record['blocked_operations'] = denied[:32]
 record['read_only_discovery_processes'] = discovery[:32]
@@ -262,6 +322,8 @@ def _hardware_blocker(probe_id: str, result: dict) -> str | None:
     message, error_type = result.get("error_message"), result.get("error_type")
     if not isinstance(message, str):
         return None
+    if probe_id == "sgl_kernel_import" and _sgl_kernel_wrapped_driver_failure(result):
+        return "sglang_kernel_0_4_10_driver_library_missing"
     if error_type in {"ImportError", "OSError"} and re.fullmatch(
         r"(?:[^:\n]*[/\\])?(?:libcuda\.so(?:\.[0-9]+)*|libnvidia-ml\.so(?:\.[0-9]+)*): "
         r"cannot open shared object file: No such file or directory", message
@@ -276,6 +338,56 @@ def _hardware_blocker(probe_id: str, result: dict) -> str | None:
                        "CUDA driver initialization failed, you might not have a CUDA gpu."}:
             return "cuda_device_unavailable"
     return None
+
+
+def _sgl_kernel_wrapped_driver_failure(result: dict) -> bool:
+    """Recognize only the observed, source-bound 0.4.10 CPU loader failure.
+
+    The loader discards the original exception chain. We require an independent
+    libcuda dlopen failure as well as its exact two-attempt error report. An
+    extra fallback, changed loader, missing package, or any ABI error must fail.
+    """
+    detail = result.get("detail")
+    if (result.get("error_type") != "ImportError" or not isinstance(detail, dict)
+            or detail.get("module") != "sgl_kernel" or detail.get("version") != "0.4.10"
+            or detail.get("loader_source_sha256") != _SGL_KERNEL_0410_LOADER_SHA256):
+        return False
+    package_dir, cuda_version = detail.get("package_dir"), detail.get("torch_cuda_version")
+    if (not isinstance(package_dir, str) or not Path(package_dir).is_absolute()
+            or Path(package_dir).name != "sgl_kernel" or ".." in Path(package_dir).parts
+            or not isinstance(cuda_version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+", cuda_version)):
+        return False
+    package = Path(package_dir)
+    native_library = str(package / "sm100" / "common_ops.abi3.so")
+    missing_driver = "libcuda.so.1: cannot open shared object file: No such file or directory"
+    if (detail.get("module_spec_origin") != str(package / "__init__.py")
+            or detail.get("architecture_candidates") != [native_library]
+            or detail.get("fallback_candidates") != []
+            or detail.get("driver_library_probe") != {
+                "library": "libcuda.so.1", "status": "blocked", "error_type": "OSError",
+                "error_message": missing_driver}):
+        return False
+    expected_message = f"""
+[sgl_kernel] CRITICAL: Could not load any common_ops library!
+
+Attempted locations:
+1. Architecture-specific pattern: {package / 'sm100' / 'common_ops.*'} - found files: {[native_library]}
+2. Fallback pattern: {package / 'common_ops.*'} - found files: []
+3. Standard Python import: common_ops - failed
+
+GPU Info:
+- Compute capability: None
+- Expected variant: CPU/No GPU detected (using precise math)
+- CUDA version: {cuda_version}
+
+Please ensure sgl_kernel is properly installed with:
+pip install --upgrade sglang-kernel
+
+Error details from previous import attempts:
+- ImportError: {missing_driver}
+- ModuleNotFoundError: No module named 'common_ops'
+"""
+    return result.get("error_message") == expected_message
 
 
 def _run_probe(python: str, probe: tuple[str, str, str], cache: Path,

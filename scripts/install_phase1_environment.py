@@ -20,6 +20,8 @@ def main() -> int:
     parser.add_argument("--output-dir", required=True, help="New directory for env, private cache and install.json")
     parser.add_argument("--uv", default="uv", help="Existing uv executable; this command never installs uv")
     parser.add_argument("--python", default=sys.executable, help="Existing interpreter; never downloaded or modified")
+    parser.add_argument("--checker-python", default=sys.executable,
+                        help="Controller interpreter with pip==26.2.2; never seeds pip into the engine")
     parser.add_argument("--timeout", type=float, default=1800)
     parser.add_argument("--min-free-gib", type=float, default=2)
     parser.add_argument("--min-start-free-gib", type=float, default=10)
@@ -28,7 +30,8 @@ def main() -> int:
     try:
         report = install_locked_environment(
             args.manifest, args.lock, args.resolution, args.output_dir,
-            uv_executable=args.uv, python_executable=args.python, timeout_s=args.timeout,
+            uv_executable=args.uv, python_executable=args.python,
+            checker_python_executable=args.checker_python, timeout_s=args.timeout,
             min_free_bytes=int(args.min_free_gib * GIB),
             min_start_free_bytes=int(args.min_start_free_gib * GIB),
             max_storage_bytes=int(args.max_storage_gib * GIB))

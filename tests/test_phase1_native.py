@@ -21,6 +21,39 @@ from specpilot import phase1_process as process_api
 ROOT = Path(__file__).resolve().parents[1]
 CPU_OK = ("fixture_cpu", "required_cpu", "detail = {'operation': 'fixture', 'answer': 42}")
 IMPORT_OK = ("torchaudio_import", "native_diagnostic", "detail = {'operation': 'fixture_import'}")
+# Failure structure from Actions run 47109641160, with a synthetic host prefix.
+SGL_KERNEL_WRAPPED_ERROR = """
+[sgl_kernel] CRITICAL: Could not load any common_ops library!
+
+Attempted locations:
+1. Architecture-specific pattern: /synthetic-specpilot/engine/lib/python3.12/site-packages/sgl_kernel/sm100/common_ops.* - found files: ['/synthetic-specpilot/engine/lib/python3.12/site-packages/sgl_kernel/sm100/common_ops.abi3.so']
+2. Fallback pattern: /synthetic-specpilot/engine/lib/python3.12/site-packages/sgl_kernel/common_ops.* - found files: []
+3. Standard Python import: common_ops - failed
+
+GPU Info:
+- Compute capability: None
+- Expected variant: CPU/No GPU detected (using precise math)
+- CUDA version: 13.0
+
+Please ensure sgl_kernel is properly installed with:
+pip install --upgrade sglang-kernel
+
+Error details from previous import attempts:
+- ImportError: libcuda.so.1: cannot open shared object file: No such file or directory
+- ModuleNotFoundError: No module named 'common_ops'
+"""
+SGL_KERNEL_PACKAGE = "/synthetic-specpilot/engine/lib/python3.12/site-packages/sgl_kernel"
+
+
+def _sgl_kernel_detail():
+    return {"module": "sgl_kernel", "version": "0.4.10", "operation": "package_import_only",
+            "package_dir": SGL_KERNEL_PACKAGE,
+            "module_spec_origin": SGL_KERNEL_PACKAGE + "/__init__.py",
+            "loader_source_sha256": "70759ca793c2bd60b5d5f6eb5727d770db6a33fc89ff4806f7be50d5423a637d",
+            "architecture_candidates": [SGL_KERNEL_PACKAGE + "/sm100/common_ops.abi3.so"],
+            "fallback_candidates": [], "torch_cuda_version": "13.0",
+            "driver_library_probe": {"library": "libcuda.so.1", "status": "blocked", "error_type": "OSError",
+                                     "error_message": "libcuda.so.1: cannot open shared object file: No such file or directory"}}
 
 
 @unittest.skipUnless(process_api.process_support()["supported"], "Requires Linux procfs and pidfds")
@@ -54,10 +87,12 @@ class Phase1NativeTests(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertTrue(report["cpu_checks_passed"])
         self.assertTrue(report["all_native_imports_passed"])
-        self.assertEqual(report["summary"], {"planned": 8, "completed": 8, "passed": 8,
+        self.assertEqual(report["suite"], "phase1-native-cpu-v2")
+        self.assertEqual(sum(item[1] == "required_cpu" for item in native._PROBES), 5)
+        self.assertEqual(report["summary"], {"planned": 9, "completed": 9, "passed": 9,
                                               "hardware_blocked": 0, "blocked": 0})
         pids = [item["result"]["detail"]["pid"] for item in report["probes"]]
-        self.assertEqual(len(set(pids)), 8)
+        self.assertEqual(len(set(pids)), 9)
         self.assertNotIn(os.getpid(), pids)
         for item in report["probes"]:
             self.assertEqual(item["result"]["network_namespace"], os.readlink("/proc/self/ns/net"))
@@ -146,6 +181,100 @@ detail = {'home_environment_present': 'HOME' in os.environ, 'isolated': sys.flag
         self.assertFalse(report["cpu_checks_passed"])
         self.assertEqual(report["probes"][0]["reason"], "native_import_or_operation_failed")
         self.assertFalse(report["driver_dependent_checks_pending"])
+
+    def test_observed_sgl_kernel_wrapper_is_pending_with_independent_bound_evidence(self):
+        detail = _sgl_kernel_detail()
+        program = f"detail = {detail!r}; raise ImportError({SGL_KERNEL_WRAPPED_ERROR!r})"
+        report, _ = self._probe((CPU_OK, ("sgl_kernel_import", "native_diagnostic", program)))
+        self.assertTrue(report["passed"])
+        self.assertTrue(report["cpu_checks_passed"])
+        self.assertFalse(report["all_native_imports_passed"])
+        self.assertTrue(report["driver_dependent_checks_pending"])
+        self.assertEqual(report["probes"][1]["hardware_blocker"], "sglang_kernel_0_4_10_driver_library_missing")
+        self.assertEqual(report["probes"][1]["result"]["error_message"], SGL_KERNEL_WRAPPED_ERROR)
+        self.assertEqual(report["probes"][1]["result"]["detail"], detail)
+        self.assertFalse(report["gpu_execution_verified"])
+        self.assertFalse(report["deployment_ready"])
+
+    def test_sgl_kernel_wrapper_requires_version_source_origin_files_and_driver_evidence(self):
+        changes = ({"version": "0.4.11"}, {"loader_source_sha256": "0" * 64},
+                   {"module": "unrelated_module"}, {"module_spec_origin": "/elsewhere/sgl_kernel/__init__.py"},
+                   {"architecture_candidates": []},
+                   {"architecture_candidates": [SGL_KERNEL_PACKAGE + "/sm100/common_ops.abi3.so", "/another.so"]},
+                   {"fallback_candidates": [SGL_KERNEL_PACKAGE + "/common_ops.abi3.so"]},
+                   {"driver_library_probe": None},
+                   {"driver_library_probe": {"library": "libcuda.so.1", "status": "loaded", "error_type": None, "error_message": None}},
+                   {"driver_library_probe": {"library": "libcuda.so.1", "status": "blocked", "error_type": "OSError", "error_message": "libcuda.so.1: undefined symbol: driver_abi"}},
+                   {"torch_cuda_version": "12.8"}, {"package_dir": "/other/sgl_kernel"})
+        for change in changes:
+            with self.subTest(change=change):
+                detail = {**_sgl_kernel_detail(), **change}
+                result = {"error_type": "ImportError", "error_message": SGL_KERNEL_WRAPPED_ERROR, "detail": detail}
+                self.assertIsNone(native._hardware_blocker("sgl_kernel_import", result))
+        unbound = {"error_type": "ImportError", "error_message": SGL_KERNEL_WRAPPED_ERROR, "detail": {}}
+        self.assertIsNone(native._hardware_blocker("sgl_kernel_import", unbound))
+        self.assertIsNone(native._hardware_blocker("flashinfer_import", {**unbound, "detail": _sgl_kernel_detail()}))
+
+    def test_fixed_sgl_kernel_program_collects_failure_evidence_from_real_isolated_package(self):
+        environment = self.root / "kernel-fixture-venv"
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(environment)
+        site_packages = environment / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
+        package = site_packages / "sgl_kernel"
+        (package / "sm100").mkdir(parents=True)
+        (package / "sm100/common_ops.abi3.so").write_bytes(b"local fixture; never imported")
+        source = b"# Deliberately different loader; this may not be classified as the pinned source.\n"
+        (package / "load_utils.py").write_bytes(source)
+        message = SGL_KERNEL_WRAPPED_ERROR.replace(SGL_KERNEL_PACKAGE, str(package))
+        (package / "__init__.py").write_text(f"import torch\nraise ImportError({message!r})\n")
+        (site_packages / "torch.py").write_text("from types import SimpleNamespace\nversion = SimpleNamespace(cuda='13.0')\n")
+        metadata = site_packages / "sglang_kernel-0.4.10.dist-info"
+        metadata.mkdir()
+        (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: sglang-kernel\nVersion: 0.4.10\n")
+        probe = next(item for item in native._PROBES if item[0] == "sgl_kernel_import")
+        report, _ = self._probe((CPU_OK, probe), python_executable=str(environment / "bin/python"))
+        record = report["probes"][1]
+        detail = record["result"]["detail"]
+        self.assertFalse(report["passed"])
+        self.assertEqual(record["reason"], "native_import_or_operation_failed")
+        self.assertEqual(record["result"]["error_message"], message)
+        self.assertEqual(detail["version"], "0.4.10")
+        self.assertEqual(detail["package_dir"], str(package))
+        self.assertEqual(detail["module_spec_origin"], str(package / "__init__.py"))
+        self.assertEqual(detail["loader_source_sha256"], hashlib.sha256(source).hexdigest())
+        self.assertEqual(detail["architecture_candidates"], [str(package / "sm100/common_ops.abi3.so")])
+        self.assertEqual(detail["fallback_candidates"], [])
+        self.assertEqual(detail["torch_cuda_version"], "13.0")
+        self.assertEqual(detail["driver_library_probe"]["library"], "libcuda.so.1")
+        self.assertIn(detail["driver_library_probe"]["status"], {"blocked", "loaded"})
+
+    def test_sgl_kernel_mixed_abi_or_unrelated_dependency_failures_still_block(self):
+        variants = (
+            SGL_KERNEL_WRAPPED_ERROR + "- ImportError: native.so: undefined symbol: incompatible_abi\n",
+            SGL_KERNEL_WRAPPED_ERROR.replace("- ModuleNotFoundError: No module named 'common_ops'",
+                                             "- ImportError: fallback.so: undefined symbol: incompatible_abi"),
+            SGL_KERNEL_WRAPPED_ERROR.replace("libcuda.so.1: cannot open shared object file: No such file or directory",
+                                             "libcuda.so.1: undefined symbol: incompatible_driver_abi"),
+            SGL_KERNEL_WRAPPED_ERROR.replace("No module named 'common_ops'", "No module named 'unrelated_dependency'"),
+            SGL_KERNEL_WRAPPED_ERROR.replace("- ModuleNotFoundError: No module named 'common_ops'",
+                                             "- ImportError: libcudart.so.13: cannot open shared object file: No such file or directory\n- ModuleNotFoundError: No module named 'common_ops'"),
+            SGL_KERNEL_WRAPPED_ERROR.replace("- Compute capability: None", "- Compute capability: 100"),
+        )
+        for message in variants:
+            with self.subTest(message=message):
+                program = f"detail = {_sgl_kernel_detail()!r}; raise ImportError({message!r})"
+                report, _ = self._probe((CPU_OK, ("sgl_kernel_import", "native_diagnostic", program)))
+                self.assertFalse(report["passed"])
+                self.assertTrue(report["cpu_checks_passed"])
+                self.assertFalse(report["driver_dependent_checks_pending"])
+                self.assertEqual(report["probes"][1]["reason"], "native_import_or_operation_failed")
+
+    def test_partial_failure_details_are_retained_and_sanitized(self):
+        program = "detail = {'diagnostic': 'token=fixture-partial-secret'}; raise ImportError('fixture failure')"
+        report, output = self._probe((CPU_OK, ("sgl_kernel_import", "native_diagnostic", program)))
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["probes"][1]["result"]["detail"], {"diagnostic": "token=[redacted]"})
+        for path in [output / "native.json", *(output / "logs").iterdir()]:
+            self.assertNotIn("fixture-partial-secret", path.read_text())
 
     def test_abi_missing_dependency_and_unknown_runtime_errors_are_not_skipped(self):
         failures = (("ImportError", "libcuda.so.1: undefined symbol: incompatible_abi"),

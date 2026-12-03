@@ -38,6 +38,9 @@ DEFAULT_MAX_STORAGE_BYTES = 16 * GIB
 MAX_SINGLE_FILE_BYTES = 4 * GIB
 MAX_LOG_BYTES = 2 * 1024 * 1024
 MAX_DIRECTORY_ENTRIES = 1_000_000
+CHECKER_PIP_VERSION = "26.2.2"
+LAYOUT_TIMEOUT_S = 120.0
+_LAYOUT_SITE_NAME = "specpilot-torch-c-dlpack-site"
 _ROOT = Path(__file__).resolve().parents[1]
 _EXEC_LIMITED = (
     "import os,resource,sys; "
@@ -53,20 +56,94 @@ import importlib.metadata,json,site,sys
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 from specpilot.phase1_dependencies import inspect_locked_environment
+from specpilot.phase1_install import _approved_layout_sites
 from specpilot.io import write_json
+main_sites=list(dict.fromkeys(site.getsitepackages()))
+extra_sites=[]
+if len(sys.argv)>6:
+    extra_sites=_approved_layout_sites(sys.argv[6],Path(sys.prefix).resolve(),main_sites,
+                                       sys.argv[2],sys.argv[7],sys.path)
+search_paths=main_sites+extra_sites
 result=inspect_locked_environment(sys.argv[2],sys.argv[3],sys.argv[4])
 result['runtime']={
     'executable':sys.executable,'prefix':sys.prefix,'base_prefix':sys.base_prefix,
     'user_site_enabled':site.ENABLE_USER_SITE,
-    'site_packages':site.getsitepackages(),
+    'site_packages':main_sites,'approved_extra_site_packages':extra_sites,
+    'metadata_search_paths':search_paths,
+    'layout_receipt_sha256':sys.argv[7] if len(sys.argv)>6 else None,
     'distributions':[{'name':d.metadata.get('Name'),'version':d.version}
-                     for d in importlib.metadata.distributions(path=site.getsitepackages())],
+                     for d in importlib.metadata.distributions(path=search_paths)],
 }
+if len(sys.argv)>6:
+    _approved_layout_sites(sys.argv[6],Path(sys.prefix).resolve(),main_sites,
+                           sys.argv[2],sys.argv[7],sys.path)
 write_json(sys.argv[5],result)
 print(json.dumps({'operation':result['operation'],
                   'lock_consistency_verified':result['lock_consistency_verified'],
                   'installed_environment_verified':result['installed_environment_verified']}))
 """
+_LAYOUT = """
+import json,sys
+sys.path.insert(0,sys.argv[1])
+from specpilot.phase1_layout import isolate_known_package_conflict
+from specpilot.io import write_json
+result=isolate_known_package_conflict(sys.argv[2],sys.argv[3],timeout_s=float(sys.argv[5]))
+write_json(sys.argv[4],result)
+print(json.dumps({'operation':result.get('operation'),'passed':result.get('passed'),
+                  'status':result.get('status'),'blockers':result.get('blockers')}))
+raise SystemExit(0 if result.get('passed') is True else 1)
+"""
+
+
+def _approved_layout_sites(layout_path: str, prefix: Path, main_sites: list[str],
+                           lock_path: str, expected_sha256: str,
+                           runtime_paths: list[str] | None = None) -> list[str]:
+    """Validate the one reviewed additional site against its immutable receipt.
+
+    A path-only .pth extends sys.path, not site.getsitepackages(). Only this
+    receipt's fixed in-prefix sibling is added to metadata discovery; the
+    repository checkout, user site and arbitrary sys.path entries are excluded.
+    """
+    raw = _read_bounded(layout_path)
+    if hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("Layout receipt changed after its supervised operation")
+    receipt = strict_json_loads(raw.decode("utf-8"))
+    if (not isinstance(receipt, dict) or type(receipt.get("schema_version")) is not int
+            or receipt["schema_version"] != 1
+            or receipt.get("operation") != "phase1_known_package_layout"
+            or receipt.get("passed") is not True
+            or receipt.get("blockers") != []
+            or receipt.get("prefix") != str(prefix)
+            or receipt.get("lock_sha256") != hashlib.sha256(_read_bounded(lock_path)).hexdigest()):
+        raise ValueError("Layout receipt does not bind this environment and lock")
+    mains = {Path(value).absolute() for value in main_sites}
+    declared_main = receipt.get("main_site_packages")
+    if not isinstance(declared_main, str) or not Path(declared_main).is_absolute():
+        raise ValueError("Layout receipt does not declare its main site directory")
+    main = Path(declared_main)
+    if (main not in mains or main.name != "site-packages" or not main.is_relative_to(prefix)
+            or main.is_symlink() or not main.is_dir() or main.resolve() != main):
+        raise ValueError("Layout main site is outside the selected environment")
+    extras = receipt.get("extra_site_packages")
+    side = main.parent / _LAYOUT_SITE_NAME
+    if (extras != [str(side)] or side.is_symlink() or not side.is_dir()
+            or side.resolve() != side or not side.is_relative_to(prefix)):
+        raise ValueError("Layout extra site is not the approved in-prefix sibling")
+    pth = receipt.get("pth")
+    if not isinstance(pth, dict) or not isinstance(pth.get("path"), str):
+        raise ValueError("Layout receipt has no path-only .pth evidence")
+    pth_path = Path(pth["path"])
+    if (not pth_path.is_absolute() or pth_path.parent != main or pth_path.suffix != ".pth"
+            or pth_path.is_symlink() or pth_path.resolve() != pth_path):
+        raise ValueError("Layout .pth must be a regular file in the main site directory")
+    pth_bytes = _read_bounded(pth_path)
+    if (pth_bytes != (str(side) + "\n").encode("utf-8")
+            or type(pth.get("bytes")) is not int or pth["bytes"] != len(pth_bytes)
+            or pth.get("sha256") != hashlib.sha256(pth_bytes).hexdigest()):
+        raise ValueError("Layout .pth differs from its declared path-only content")
+    if runtime_paths is not None and str(side) not in runtime_paths:
+        raise ValueError("Approved layout site is absent from the target runtime path")
+    return [str(side)]
 
 
 def _now() -> str:
@@ -311,6 +388,7 @@ def _environment_ready(inspection: dict, env_path: Path, packages: list[dict]) -
 def install_locked_environment(manifest_path: str, lock_path: str, resolution_path: str,
                                output_dir: str, *, uv_executable: str = "uv",
                                python_executable: str = sys.executable,
+                               checker_python_executable: str = sys.executable,
                                timeout_s: float = 1800,
                                min_free_bytes: int = DEFAULT_MIN_FREE_BYTES,
                                max_storage_bytes: int = DEFAULT_MAX_STORAGE_BYTES,
@@ -354,6 +432,8 @@ def install_locked_environment(manifest_path: str, lock_path: str, resolution_pa
         "lock_consistency_verified": False, "host_compatible": False,
         "environment_created": False, "installation_completed": False,
         "installed_environment_verified": False, "dependency_consistency_verified": False,
+        "flat_dependency_consistency_verified": False, "layout_verified": False,
+        "checker_version_verified": False,
         "exact_environment_verified": False, "packages_installed": False,
         "source_integrity_verified": False, "native_execution_verified": False,
         "model_execution_verified": False, "gpu_execution_verified": False,
@@ -397,7 +477,8 @@ def install_locked_environment(manifest_path: str, lock_path: str, resolution_pa
             environment = installer_environment(target)
             (target / "logs").mkdir(mode=0o700)
             resolved = {}
-            for name, requested in (("uv", uv_executable), ("python", python_executable)):
+            for name, requested in (("uv", uv_executable), ("python", python_executable),
+                                    ("checker_python", checker_python_executable)):
                 found = shutil.which(os.path.expanduser(requested)) if isinstance(requested, str) else None
                 if not found:
                     report["blockers"].append({"code": name + "_not_available"})
@@ -408,10 +489,16 @@ def install_locked_environment(manifest_path: str, lock_path: str, resolution_pa
                 resolved[name] = str(Path(found).absolute())
             report["installer"] = {"name": "uv", "executable": resolved["uv"]}
             report["selected_python"] = resolved["python"]
+            report["dependency_checker"] = {"name": "pip", "required_version": CHECKER_PIP_VERSION,
+                                            "python_executable": resolved["checker_python"]}
 
-            def stage(name, command):
+            def stage(name, command, *, stage_timeout_s=None):
                 entry = {"name": name, "status": "running", "command": command,
                          "started_at_utc": _now()}
+                stage_deadline = deadline
+                if stage_timeout_s is not None:
+                    stage_deadline = min(deadline, time.monotonic() + stage_timeout_s)
+                    entry["timeout_s"] = stage_timeout_s
                 report["stages"].append(entry)
                 write_json(report_path, report)
                 log_path = target / "logs" / (name + ".log")
@@ -425,7 +512,7 @@ def install_locked_environment(manifest_path: str, lock_path: str, resolution_pa
                     execution = {"reason": "install_timeout", "exit_code": None, "shutdown": None}
                     log_path.write_text("", encoding="utf-8")
                 else:
-                    execution = _execute(command, environment, target, deadline, min_free_bytes,
+                    execution = _execute(command, environment, target, stage_deadline, min_free_bytes,
                                          max_storage_bytes, interrupts, log_path, checkpoint)
                 entry.update(execution)
                 entry["finished_at_utc"] = _now()
@@ -441,11 +528,13 @@ def install_locked_environment(manifest_path: str, lock_path: str, resolution_pa
                 write_json(report_path, report)
                 return ok
 
-            def inspect(name, python):
+            def inspect(name, python, *, layout=None, layout_sha256=None):
                 output = target / (name + ".json")
                 command = [python, "-I", "-B", "-c", _INSPECT, str(_ROOT),
                            str(saved / names["lock"]), str(saved / names["resolution"]),
                            str(saved / names["manifest"]), str(output)]
+                if layout is not None:
+                    command.extend([str(layout), layout_sha256])
                 if not stage(name, command):
                     return None
                 result = strict_json_loads(_read_bounded(output).decode("utf-8"))
@@ -464,6 +553,17 @@ def install_locked_environment(manifest_path: str, lock_path: str, resolution_pa
                 report["status"] = "blocked"
                 return report
             report["target"] = resolution["target"]
+            checker_prefix = [resolved["checker_python"], "-I", "-B", "-m", "pip", "--isolated"]
+            if not stage("checker-version", checker_prefix + ["--version"]):
+                return report
+            checker_text = (target / "logs/checker-version.log").read_text().strip()
+            checker_match = re.fullmatch(r"pip ([0-9]+\.[0-9]+\.[0-9]+) from ([^\r\n]+) \(python [0-9]+\.[0-9]+\)", checker_text)
+            report["dependency_checker"]["version_output"] = checker_text
+            if checker_match is None or checker_match.group(1) != CHECKER_PIP_VERSION:
+                report["blockers"].append({"code": "checker_pip_version_mismatch"})
+                report["status"] = "blocked"
+                return report
+            report["checker_version_verified"] = True
             if not stage("uv-version", [resolved["uv"], "--version"]):
                 return report
             version_text = (target / "logs/uv-version.log").read_text().strip()
@@ -494,15 +594,42 @@ def install_locked_environment(manifest_path: str, lock_path: str, resolution_pa
             if not stage("install-locked-wheels", command):
                 return report
             report["installation_completed"] = report["packages_installed"] = True
-            if not stage("dependency-check", [resolved["uv"], "--no-config", "pip", "check",
+            if not stage("flat-dependency-check", [resolved["uv"], "--no-config", "pip", "check",
                          "--python", python, "--color", "never", "--no-progress"]):
                 return report
+            report["flat_dependency_consistency_verified"] = True
+            layout_path = target / "layout.json"
+            remaining = max(0.001, min(LAYOUT_TIMEOUT_S, deadline - time.monotonic()))
+            layout_ok = stage("isolate-package-layout", [python, "-I", "-B", "-c", _LAYOUT, str(_ROOT),
+                             str(saved / names["lock"]), str(target / "cache"), str(layout_path), str(remaining)],
+                             stage_timeout_s=remaining)
+            if layout_path.is_file() and not layout_path.is_symlink():
+                report["artifacts"]["layout"] = _artifact(layout_path, target)
+            if not layout_ok:
+                return report
+            layout_sha256 = report["artifacts"]["layout"]["sha256"]
+            expected_main = env_path / "lib" / ("python" + ".".join(resolution["target"]["python_version"].split(".")[:2])) / "site-packages"
+            extras = _approved_layout_sites(str(layout_path), env_path, [str(expected_main)],
+                                            str(saved / names["lock"]), layout_sha256)
+            report["layout_verified"] = True
+            report["approved_extra_site_packages"] = extras
+            # uv 0.13.9 does not discover path-only .pth directories. The pinned
+            # external pip checks the final target interpreter without seeding
+            # pip into its locked distribution set. A later full uv sync would
+            # undo this layout and must not run against the retained environment.
+            if not stage("final-dependency-check", checker_prefix + ["--python", python,
+                         "--disable-pip-version-check", "check"]):
+                return report
             report["dependency_consistency_verified"] = True
-            installed = inspect("installed-inspection", python)
+            installed = inspect("installed-inspection", python, layout=layout_path, layout_sha256=layout_sha256)
             if installed is None:
                 return report
             report["installed_environment_verified"] = installed.get("installed_environment_verified") is True
             report["exact_environment_verified"] = _environment_ready(installed, env_path, resolution["lock"]["packages"])
+            if (_artifact(layout_path, target)["sha256"] != layout_sha256
+                    or installed.get("runtime", {}).get("approved_extra_site_packages") != extras
+                    or installed.get("runtime", {}).get("layout_receipt_sha256") != layout_sha256):
+                report["exact_environment_verified"] = False
             if not report["installed_environment_verified"] or not report["exact_environment_verified"]:
                 report["blockers"].append({"code": "installed_lock_or_isolation_check_failed"})
                 report["status"] = "blocked"

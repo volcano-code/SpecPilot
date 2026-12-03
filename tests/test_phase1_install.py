@@ -128,15 +128,80 @@ raise SystemExit('Unknown fixture command')
         executable.chmod(0o700)
         return str(executable)
 
-    def install(self, mode="success", **kwargs):
+    def checker(self, mode="success"):
+        executable = self.root / f"checker-fixture-{self.counter}-{mode}"
+        code = r'''
+import json,pathlib,sys
+MODE=__MODE__
+args=sys.argv[1:]
+root=pathlib.Path.cwd()
+with (root/'fixture-checker-commands.jsonl').open('a') as stream: stream.write(json.dumps(args)+'\n')
+assert args[:5]==['-I','-B','-m','pip','--isolated'], args
+if args[5:]==['--version']:
+ if MODE=='missing': print('No module named pip'); raise SystemExit(1)
+ version='25.0.0' if MODE=='wrong-version' else '26.2.2'
+ print('pip '+version+' from /explicit-offline-fixture/pip (python 3.12)')
+ raise SystemExit(0)
+assert args[5]=='--python' and args[-2:]==['--disable-pip-version-check','check'], args
+assert args[6]==str(root/'env/bin/python'), args
+if MODE=='failure': print('Fixture unmet dependency'); raise SystemExit(1)
+if MODE in ('pth-drift','receipt-drift'):
+ receipt_path=root/'layout.json'
+ receipt=json.loads(receipt_path.read_text())
+ if MODE=='pth-drift': pathlib.Path(receipt['pth']['path']).write_text('/unapproved/site\n')
+ else: receipt['extra_site_packages']=['/unapproved/site']; receipt_path.write_text(json.dumps(receipt))
+print('No broken requirements found. (explicit offline fixture)')
+'''.replace("__MODE__", repr(mode))
+        executable.write_text("#!" + sys.executable + "\n" + code)
+        executable.chmod(0o700)
+        return str(executable)
+
+    def layout_program(self, mode="success"):
+        return r'''
+import hashlib,json,pathlib,shutil,sys,sysconfig,time
+MODE=__MODE__
+prefix=pathlib.Path(sys.prefix).resolve()
+main=pathlib.Path(sysconfig.get_path('purelib'))
+side=main.parent/'specpilot-torch-c-dlpack-site'
+output=pathlib.Path(sys.argv[4])
+if MODE=='timeout': time.sleep(30)
+if MODE=='missing-receipt': raise SystemExit(0)
+side.mkdir()
+metadata=next(main.glob('fixture_transitive-*.dist-info'))
+if MODE=='duplicate': shutil.copytree(metadata,side/metadata.name)
+else: metadata.rename(side/metadata.name)
+pth=main/'specpilot_fixture_layout.pth'
+pth.write_text(str(side)+'\n')
+raw=pth.read_bytes()
+receipt={'schema_version':1,'operation':'phase1_known_package_layout','passed':MODE!='failure',
+         'status':'fixture_isolated' if MODE!='failure' else 'blocked',
+         'blockers':[] if MODE!='failure' else [{'code':'fixture_layout_failure'}],
+         'prefix':str(prefix),'main_site_packages':str(main),'extra_site_packages':[str(side)],
+         'lock_sha256':hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest(),
+         'pth':{'path':str(pth),'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw)},
+         'fixture_only':True}
+if MODE=='outside': receipt['extra_site_packages']=['/unapproved/site']
+if MODE=='wrong-lock': receipt['lock_sha256']='f'*64
+if MODE=='symlink':
+ outside=output.parent/'unapproved-side'
+ side.rename(outside)
+ side.symlink_to(outside,target_is_directory=True)
+output.write_text(json.dumps(receipt))
+print('Explicit offline layout fixture completed; no real engine wheel was moved')
+raise SystemExit(0 if receipt['passed'] else 1)
+'''.replace("__MODE__", repr(mode))
+
+    def install(self, mode="success", *, layout_mode="success", checker_mode="success", **kwargs):
         executable = self.tool(mode)
         output = self.root / f"output-{self.counter}"
         arguments = {"uv_executable": executable, "timeout_s": 8,
+                     "checker_python_executable": self.checker(checker_mode),
                      "min_free_bytes": 0, "min_start_free_bytes": 0,
                      "max_storage_bytes": 128 * 1024 * 1024}
         arguments.update(kwargs)
-        report = install_locked_environment(str(MANIFEST), str(self.lock), str(self.resolution),
-                                             str(output), **arguments)
+        with patch("specpilot.phase1_install._LAYOUT", self.layout_program(layout_mode)):
+            report = install_locked_environment(str(MANIFEST), str(self.lock), str(self.resolution),
+                                                 str(output), **arguments)
         self.assertEqual(report, json.loads((output / "install.json").read_text()))
         for name in ("source_integrity_verified", "native_execution_verified", "model_execution_verified",
                      "gpu_execution_verified", "performance_claims_allowed", "model_weights_downloaded",
@@ -150,6 +215,9 @@ raise SystemExit('Unknown fixture command')
         self.assertTrue(report["installed_environment_verified"])
         self.assertTrue(report["exact_environment_verified"])
         self.assertTrue(report["dependency_consistency_verified"])
+        self.assertTrue(report["flat_dependency_consistency_verified"])
+        self.assertTrue(report["layout_verified"])
+        self.assertTrue(report["checker_version_verified"])
         self.assertTrue(report["environment_retained"])
         self.assertEqual(report["status"], "installed")
         self.assertEqual(report["python_executable"], str(output / "env/bin/python"))
@@ -161,7 +229,10 @@ raise SystemExit('Unknown fixture command')
         self.assertTrue(installed["passed"])
         self.assertEqual(Path(installed["runtime"]["prefix"]), output / "env")
         self.assertFalse(installed["runtime"]["user_site_enabled"])
-        self.assertEqual(len(report["stages"]), 6)
+        self.assertEqual(len(report["stages"]), 9)
+        self.assertEqual(installed["runtime"]["approved_extra_site_packages"], report["approved_extra_site_packages"])
+        self.assertNotIn("specpilot-infra", {item["name"] for item in installed["runtime"]["distributions"]})
+        self.assertNotIn("pip", {item["name"] for item in installed["runtime"]["distributions"]})
         for stage in report["stages"]:
             self.assertEqual(stage["status"], "passed")
             self.assertTrue(stage["shutdown"]["clean"])
@@ -247,7 +318,73 @@ raise SystemExit('Unknown fixture command')
         self.assertFalse(report["passed"])
         self.assertTrue(report["installation_completed"])
         self.assertFalse(report["dependency_consistency_verified"])
-        self.assertEqual(report["blockers"][0]["stage"], "dependency-check")
+        self.assertEqual(report["blockers"][0]["stage"], "flat-dependency-check")
+
+    def test_checker_is_pinned_before_creating_or_installing_engine_environment(self):
+        for mode in ("missing", "wrong-version"):
+            with self.subTest(mode=mode):
+                report, output = self.install(checker_mode=mode)
+                self.assertFalse(report["passed"])
+                self.assertFalse(report["checker_version_verified"])
+                self.assertFalse(report["dependency_consistency_verified"])
+                self.assertFalse((output / "env").exists())
+                self.assertFalse((output / "fixture-commands.jsonl").exists())
+        report, _ = self.install(checker_python_executable="/not/a/checker-python")
+        self.assertEqual(report["blockers"], [{"code": "checker_python_not_available"}])
+
+    def test_external_checker_targets_retained_engine_and_never_seeds_pip(self):
+        report, output = self.install()
+        self.assertTrue(report["passed"])
+        commands = [json.loads(line) for line in (output / "fixture-checker-commands.jsonl").read_text().splitlines()]
+        self.assertEqual(commands[0], ["-I", "-B", "-m", "pip", "--isolated", "--version"])
+        self.assertEqual(commands[1], ["-I", "-B", "-m", "pip", "--isolated", "--python",
+                                      str(output / "env/bin/python"), "--disable-pip-version-check", "check"])
+        self.assertTrue((output / "layout.json").is_file())
+        installed = json.loads((output / "installed-inspection.json").read_text())
+        found = [item for item in installed["runtime"]["distributions"] if item["name"] == "fixture-transitive"]
+        self.assertEqual(found, [{"name": "fixture-transitive", "version": "1.2.3"}])
+
+    def test_final_pip_check_failure_cannot_reuse_the_flat_uv_success(self):
+        report, _ = self.install(checker_mode="failure")
+        self.assertTrue(report["flat_dependency_consistency_verified"])
+        self.assertTrue(report["layout_verified"])
+        self.assertFalse(report["dependency_consistency_verified"])
+        self.assertFalse(report["passed"])
+        self.assertEqual(report["blockers"][0]["stage"], "final-dependency-check")
+
+    def test_layout_failure_or_invalid_approval_never_reaches_final_dependency_gate(self):
+        for mode in ("failure", "outside", "wrong-lock", "symlink", "missing-receipt"):
+            with self.subTest(mode=mode):
+                report, output = self.install(layout_mode=mode)
+                self.assertFalse(report["passed"])
+                self.assertFalse(report["layout_verified"])
+                self.assertFalse(report["dependency_consistency_verified"])
+                self.assertNotIn("final-dependency-check", [stage["name"] for stage in report["stages"]])
+                if mode != "missing-receipt":
+                    self.assertIn("layout", report["artifacts"])
+
+    def test_receipt_and_pth_drift_after_layout_blocks_final_exact_inspection(self):
+        for mode in ("pth-drift", "receipt-drift"):
+            with self.subTest(mode=mode):
+                report, _ = self.install(checker_mode=mode)
+                self.assertFalse(report["passed"])
+                self.assertFalse(report["exact_environment_verified"])
+                self.assertEqual(report["blockers"][0]["stage"], "installed-inspection")
+
+    def test_duplicate_distribution_between_approved_sites_is_rejected(self):
+        report, _ = self.install(layout_mode="duplicate")
+        self.assertTrue(report["dependency_consistency_verified"])
+        self.assertFalse(report["exact_environment_verified"])
+        self.assertFalse(report["passed"])
+
+    def test_layout_subprocess_has_an_independent_owned_time_limit(self):
+        with patch("specpilot.phase1_install.LAYOUT_TIMEOUT_S", 0.15):
+            report, _ = self.install(layout_mode="timeout")
+        self.assertFalse(report["passed"])
+        self.assertFalse(report["dependency_consistency_verified"])
+        self.assertEqual(report["blockers"][0]["stage"], "isolate-package-layout")
+        self.assertEqual(report["blockers"][0]["code"], "install_timeout")
+        self.assertTrue(report["stages"][-1]["shutdown"]["clean"])
 
     def test_missing_changed_or_extra_distributions_cannot_pass(self):
         for mode in ("missing-package", "wrong-version", "extra-package"):
@@ -349,10 +486,11 @@ raise SystemExit('Unknown fixture command')
     def test_sigterm_stops_owned_session_and_retains_interrupted_report(self):
         output = self.root / "signal-output"
         executable = self.tool("orphan-timeout")
+        checker = self.checker()
         driver = subprocess.Popen([
             sys.executable, str(ROOT / "scripts/install_phase1_environment.py"),
             "--manifest", str(MANIFEST), "--lock", str(self.lock), "--resolution", str(self.resolution),
-            "--output-dir", str(output), "--uv", executable, "--timeout", "15",
+            "--output-dir", str(output), "--uv", executable, "--checker-python", checker, "--timeout", "15",
             "--min-free-gib", "0", "--min-start-free-gib", "0", "--max-storage-gib", "0.125",
         ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         worker_file = output / "worker.pid"
