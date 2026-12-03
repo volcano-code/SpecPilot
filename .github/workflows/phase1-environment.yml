@@ -132,7 +132,7 @@ jobs:
           actual = git('rev-parse', 'HEAD')
           patterns = ['/python/sglang/', '!/python/sglang/multimodal_gen/.claude/skills']
           observed_patterns = git('sparse-checkout', 'list').splitlines()
-          cone_mode = git('config', '--bool', 'core.sparseCheckoutCone')
+          cone_mode = git('config', '--bool', '--default', 'false', '--get', 'core.sparseCheckoutCone')
           alias = checkout / 'python/sglang/multimodal_gen/.claude/skills'
           alias_absent = not alias.exists() and not alias.is_symlink()
           evidence = Path(os.environ['SPECPILOT_ENV_EVIDENCE']) / 'engine'
