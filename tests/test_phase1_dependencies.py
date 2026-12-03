@@ -134,6 +134,9 @@ print("Fixture resolver completed; no network or package installation occurred")
         self.assertIn("--no-config", args)
         self.assertEqual(args[args.index("--only-binary") + 1], ":all:")
         self.assertEqual(args[args.index("--default-index") + 1], "https://pypi.org/simple")
+        self.assertEqual(args[args.index("--python-platform") + 1], "x86_64-manylinux_2_34")
+        self.assertEqual(result["target"]["platform"], "x86_64-manylinux_2_34")
+        self.assertEqual(result["target"]["glibc_min"], [2, 34])
 
     def test_local_version_drift_is_visible_and_never_rewrites_profile(self):
         before = MANIFEST.read_bytes()
@@ -228,7 +231,7 @@ print("Fixture resolver completed; no network or package installation occurred")
                 resolve_dependencies(str(MANIFEST), str(self.root / "unused"), python_version=version)
         self.assertFalse((self.root / "unused").exists())
 
-    def inspect_fixture(self, output, versions=None):
+    def inspect_fixture(self, output, versions=None, *, libc=("glibc", "2.39")):
         mapping = {**PROFILE["packages"], "fixture-transitive": "1.2.3"} if versions is None else versions
         def installed(name):
             if name not in mapping:
@@ -237,7 +240,7 @@ print("Fixture resolver completed; no network or package installation occurred")
         with patch("specpilot.phase1_dependencies.importlib.metadata.version", side_effect=installed), \
              patch("specpilot.phase1_dependencies.sys.version_info", (3, 12, 15)), \
              patch("specpilot.phase1_dependencies.platform.machine", return_value="x86_64"), \
-             patch("specpilot.phase1_dependencies.platform.libc_ver", return_value=("glibc", "2.39")):
+             patch("specpilot.phase1_dependencies.platform.libc_ver", return_value=libc):
             return inspect_locked_environment(str(output / "requirements.lock"), str(output / "resolution.json"), str(MANIFEST))
 
     def test_installed_lock_checks_every_transitive_without_importing_it(self):
@@ -286,6 +289,39 @@ print("Fixture resolver completed; no network or package installation occurred")
         self.assertFalse(result["passed"])
         self.assertTrue(result["lock_consistency_verified"])
         self.assertFalse(result["installed_environment_verified"])
+
+    def test_glibc_floor_is_checked_on_the_current_host(self):
+        _, output = self.resolve()
+        for libc in (("glibc", "2.28"), ("glibc", "2.33"), ("glibc", ""),
+                     ("glibc", "2.34-unknown"), ("musl", "1.2.5")):
+            with self.subTest(libc=libc):
+                report = self.inspect_fixture(output, libc=libc)
+                self.assertTrue(report["lock_consistency_verified"])
+                self.assertFalse(report["installed_environment_verified"])
+                self.assertFalse(report["passed"])
+                check = next(item for item in report["checks"] if item["name"] == "current_glibc")
+                self.assertFalse(check["passed"])
+                self.assertEqual(check["expected"], {"name": "glibc", "minimum": [2, 34]})
+        for libc in (("glibc", "2.34"), ("glibc", "2.34.0"), ("glibc", "2.39"), ("glibc", "2.100")):
+            with self.subTest(libc=libc):
+                self.assertTrue(self.inspect_fixture(output, libc=libc)["passed"])
+
+    def test_resolution_evidence_must_bind_the_exact_manylinux_floor(self):
+        _, output = self.resolve()
+        path = output / "resolution.json"
+        original = json.loads(path.read_text())
+        mutations = [lambda d: d["target"].update(glibc_min=[2, 28]),
+                     lambda d: d["target"].pop("glibc_min"),
+                     lambda d: d["target"].update(glibc_min="2.34"),
+                     lambda d: d["target"].update(platform="x86_64-unknown-linux-gnu"),
+                     lambda d: d["command"].__setitem__(d["command"].index("--python-platform") + 1,
+                                                        "x86_64-unknown-linux-gnu")]
+        for mutation in mutations:
+            record = copy.deepcopy(original);mutation(record);path.write_text(json.dumps(record))
+            with self.subTest(mutation=mutation):
+                report = self.inspect_fixture(output)
+                self.assertFalse(report["lock_consistency_verified"])
+                self.assertFalse(report["passed"])
 
     def test_named_pipe_evidence_is_rejected_without_waiting_for_a_writer(self):
         _, output = self.resolve()

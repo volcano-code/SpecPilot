@@ -111,18 +111,53 @@ jobs:
           repository: sgl-project/sglang
           ref: 297e54fd105e974cdf401e5b4d20253a22c16f90
           path: .phase1-engine-source
-          sparse-checkout: python/sglang
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /python/sglang/
+            !/python/sglang/multimodal_gen/.claude/skills
           fetch-depth: 1
           persist-credentials: false
       - name: Verify checkout identity and every inventoried Python file
         if: ${{ !cancelled() && steps.engine_inventory.outcome == 'success' }}
         run: |
           python - <<'PY'
-          import json, subprocess
+          import json, os, subprocess
+          from pathlib import Path
+          from specpilot.io import write_json
+          from specpilot.phase1_integrity import inventory_sha256, load_inventory
           profile = json.load(open('configs/phase1_compatibility_manifest.json'))
-          actual = subprocess.check_output(['git', '-C', '.phase1-engine-source', 'rev-parse', 'HEAD'], text=True).strip()
-          if actual != profile['engine']['revision']:
-              raise SystemExit('Checked-out engine revision differs from the candidate profile')
+          checkout = Path('.phase1-engine-source')
+          def git(*args):
+              return subprocess.check_output(['git', '-C', str(checkout), *args], text=True).strip()
+          actual = git('rev-parse', 'HEAD')
+          patterns = ['/python/sglang/', '!/python/sglang/multimodal_gen/.claude/skills']
+          observed_patterns = git('sparse-checkout', 'list').splitlines()
+          cone_mode = git('config', '--bool', 'core.sparseCheckoutCone')
+          alias = checkout / 'python/sglang/multimodal_gen/.claude/skills'
+          alias_absent = not alias.exists() and not alias.is_symlink()
+          evidence = Path(os.environ['SPECPILOT_ENV_EVIDENCE']) / 'engine'
+          inventory = load_inventory(evidence / 'inventory.json', profile, 'engine')
+          passed = (actual == profile['engine']['revision'] and observed_patterns == patterns
+                    and cone_mode == 'false' and alias_absent)
+          provenance = {
+              'schema_version': 1, 'operation': 'checkout_source_identity',
+              'repository': profile['engine']['repo'], 'expected_revision': profile['engine']['revision'],
+              'observed_revision': actual, 'checkout_identity_verified': passed,
+              'scope': 'all_tracked_python_source_files', 'source_prefix': 'python/sglang/',
+              'inventory_sha256': inventory_sha256(inventory), 'expected_file_count': len(inventory['files']),
+              'sparse_checkout': {'cone_mode': cone_mode == 'true', 'requested_patterns': patterns,
+                                  'observed_patterns': observed_patterns,
+                                  'excluded_non_python_alias': 'python/sglang/multimodal_gen/.claude/skills',
+                                  'excluded_alias_absent': alias_absent,
+                                  'reason': 'Pinned directory symlink aliases .agents/skills; its tracked Python files remain selected.'},
+              'workflow': {key: os.environ.get(key) for key in
+                           ('GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT')},
+              'source_bytes_verified': False, 'installed_wheel_verified': False,
+              'gpu_execution_verified': False,
+          }
+          write_json(evidence / 'checkout-provenance.json', provenance)
+          if not passed:
+              raise SystemExit('Engine checkout identity or explicit sparse selection differs from the expected contract')
           PY
           python -m specpilot phase1 verify --kind engine \
             --manifest configs/phase1_compatibility_manifest.json \

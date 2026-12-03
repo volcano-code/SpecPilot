@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve Phase 1 wheel dependencies; no installation or GPU/model execution."""
+"""Resolve Linux x86_64/glibc >=2.34 wheel dependencies; no installation or GPU execution."""
 from __future__ import annotations
 
 import argparse

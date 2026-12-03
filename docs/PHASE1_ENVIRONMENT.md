@@ -12,9 +12,13 @@ loaded. This increment adds three separate checks:
 
 The normal CPU workflow remains offline with respect to engines and models.
 The separate **Phase 1 environment** workflow uses public package/metadata APIs
-on GitHub-hosted Ubuntu 24.04. It targets **Linux x86_64 / Python 3.12** for the
-first engine lock. Python 3.11 remains part of software regression, without a
-claim that a 3.12 lock qualifies 3.11 binary dependencies.
+on GitHub-hosted Ubuntu 24.04. It targets **Linux x86_64 / Python 3.12 / glibc
+2.34 or newer** for the first engine lock. The resolver explicitly selects
+`x86_64-manylinux_2_34`: the generic GNU/Linux target in uv uses an older
+manylinux compatibility floor and cannot select the pinned SGLang wheel.
+Python 3.11 remains part of software regression, without a claim that a 3.12
+lock qualifies 3.11 binary dependencies. The local host's libc must be checked
+before installation; the GPU driver version does not establish libc compatibility.
 
 ## Resolve, preserve and inspect the environment
 
@@ -57,7 +61,8 @@ metadata**, not proof that a wheel equals every file in the engine Git commit.
 
 The offline installed check first binds the lock bytes, saved resolver record,
 original direct requirements, profile fingerprint and command policy. It then
-compares **all** locked distribution versions, Python version and target platform.
+compares **all** locked distribution versions, Python version, target platform
+and the glibc minimum. Older or unrecognized libc versions block the check.
 A copied JSON `passed` flag alone cannot satisfy these checks. The checker does
 not import torch/SGLang or load native libraries, and cannot authenticate a
 caller-supplied execution report independently; use reviewed CI artifacts or a
@@ -106,6 +111,15 @@ build. Therefore the complete Git Python inventory describes a **source checkout
 It must not be treated as automatic installed-wheel equivalence. The verifier
 will block if files are omitted, changed, or added within its Python scope.
 Native libraries and other non-Python package data are outside that scope.
+
+The immutable upstream tree contains the directory alias
+`multimodal_gen/.claude/skills -> ../.agents/skills`. The cloud workflow uses
+non-cone sparse checkout to omit only this non-Python alias, while retaining
+the real `.agents/skills` tree and every inventoried Python file. This does not
+relax the verifier's rejection of directory symlinks. `checkout-provenance.json`
+records the actual commit and checkout selection. The resulting verification
+applies to the complete tracked Python-file inventory, not all non-Python
+content or a complete installed distribution.
 
 ## Verify actual local bytes
 

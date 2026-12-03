@@ -34,7 +34,8 @@ from .rounds import strict_json_loads
 
 
 DEFAULT_INDEX = "https://pypi.org/simple"
-TARGET_PLATFORM = "x86_64-unknown-linux-gnu"
+TARGET_PLATFORM = "x86_64-manylinux_2_34"
+TARGET_GLIBC_MIN = (2, 34)
 MAX_LOCK_BYTES = 8 * 1024 * 1024
 MAX_LOG_BYTES = 2 * 1024 * 1024
 MAX_CACHE_BYTES = 1024 * 1024 * 1024
@@ -325,7 +326,8 @@ def resolve_dependencies(manifest_path: str, output_dir: str, *, uv_executable: 
         "status": "running", "passed": False, "ready": False,
         "profile_id": profile["profile_id"], "manifest_sha256": manifest_sha256(profile),
         "engine_source_revision_declared": profile["engine"]["revision"],
-        "target": {"python_version": python_version, "platform": TARGET_PLATFORM, "index": DEFAULT_INDEX},
+        "target": {"python_version": python_version, "platform": TARGET_PLATFORM,
+                   "glibc_min": list(TARGET_GLIBC_MIN), "index": DEFAULT_INDEX},
         "resolver_host": {"python_version": list(sys.version_info[:3]), "system": sys.platform,
                           "machine": platform.machine(), "libc": list(platform.libc_ver())},
         "started_at_utc": _now(), "finished_at_utc": None,
@@ -502,7 +504,8 @@ def inspect_locked_environment(lock_path: str, resolution_path: str, manifest_pa
         target = evidence.get("target", {})
         version = target.get("python_version")
         valid_target = (isinstance(version, str) and re.fullmatch(r"3\.(?:11|12)(?:\.[0-9]+)?", version)
-                        and target == {"python_version": version, "platform": TARGET_PLATFORM, "index": DEFAULT_INDEX})
+                        and target == {"python_version": version, "platform": TARGET_PLATFORM,
+                                       "glibc_min": list(TARGET_GLIBC_MIN), "index": DEFAULT_INDEX})
         check("resolution_target", valid_target)
         command = evidence.get("command")
         command_ok = False
@@ -534,9 +537,20 @@ def inspect_locked_environment(lock_path: str, resolution_path: str, manifest_pa
         expected_python = tuple(map(int, version.split(".")))
         check("current_python", tuple(sys.version_info[:len(expected_python)]) == expected_python,
               list(sys.version_info[:3]), list(expected_python))
-        host = {"system": sys.platform, "machine": platform.machine(), "libc": platform.libc_ver()[0]}
+        libc_name, libc_version = platform.libc_ver()
+        host = {"system": sys.platform, "machine": platform.machine(),
+                "libc": libc_name, "libc_version": libc_version}
         check("current_platform", sys.platform.startswith("linux") and platform.machine().lower() in {"x86_64", "amd64"}
-              and platform.libc_ver()[0] == "glibc", host, TARGET_PLATFORM)
+              and libc_name == "glibc", host, TARGET_PLATFORM)
+        # The target triple is a minimum glibc wheel tag, not evidence that the
+        # later GPU host satisfies it. Parse numeric versions rather than using
+        # lexicographic comparison, and fail closed on an unknown libc version.
+        match = re.fullmatch(r"([0-9]+)\.([0-9]+)(?:\.[0-9]+)*", libc_version)
+        current_glibc = tuple(map(int, match.group(1, 2))) if match else None
+        check("current_glibc", libc_name == "glibc" and current_glibc is not None
+              and current_glibc >= TARGET_GLIBC_MIN,
+              {"name": libc_name, "version": libc_version},
+              {"name": "glibc", "minimum": list(TARGET_GLIBC_MIN)})
         for item in validation["packages"]:
             try:
                 version_installed = importlib.metadata.version(item["name"])
