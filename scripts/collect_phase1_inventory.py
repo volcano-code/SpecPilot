@@ -13,6 +13,7 @@ import hashlib
 import http.client
 import json
 import math
+import os
 from pathlib import Path, PurePosixPath
 import re
 import socket
@@ -34,6 +35,7 @@ MAX_ENTRIES = 100_000
 MAX_PAGES = 100
 _HEX40 = re.compile(r"[a-f0-9]{40}\Z")
 _HEX64 = re.compile(r"[a-f0-9]{64}\Z")
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 
 
 class MetadataError(RuntimeError):
@@ -66,9 +68,22 @@ def _safe_url(url: str) -> tuple[str, str]:
     return parsed.netloc, parsed.path + ("?" + parsed.query if parsed.query else "")
 
 
-def _request_json(url: str, deadline: float) -> tuple[object, dict, dict]:
-    """One public HTTPS GET, no proxy, redirects, netrc or token discovery."""
+def _validate_github_token(value: object) -> str:
+    if (not isinstance(value, str) or not value
+            or any(ord(char) < 33 or ord(char) > 126 for char in value)):
+        raise MetadataError("Explicit GitHub token must be a non-empty single-line ASCII value")
+    return value
+
+
+def _request_json(url: str, deadline: float, *, github_token: str | None = None) -> tuple[object, dict, dict]:
+    """One direct HTTPS GET; optional explicit token is restricted to GitHub."""
     host, path = _safe_url(url)
+    headers = {"Accept": "application/json", "User-Agent": "SpecPilot-metadata/1",
+               "Connection": "close", "Accept-Encoding": "identity"}
+    if github_token is not None:
+        if host != "api.github.com":
+            raise MetadataError("Explicit GitHub authentication is restricted to api.github.com")
+        headers["Authorization"] = "Bearer " + _validate_github_token(github_token)
     connection = http.client.HTTPSConnection(host, timeout=min(30.0, _remaining(deadline)))
     response = None
     watchdog = None
@@ -88,10 +103,7 @@ def _request_json(url: str, deadline: float) -> tuple[object, dict, dict]:
         watchdog = threading.Timer(_remaining(deadline), expire)
         watchdog.daemon = True
         watchdog.start()
-        connection.request("GET", path, headers={
-            "Accept": "application/json", "User-Agent": "SpecPilot-metadata/1",
-            "Connection": "close", "Accept-Encoding": "identity",
-        })
+        connection.request("GET", path, headers=headers)
         response = connection.getresponse()
         _remaining(deadline)
         if response.status != 200:
@@ -298,12 +310,18 @@ def _model_inventory(profile: dict, get) -> dict:
             "files": sorted(files, key=lambda item: item["path"])}
 
 
-def collect_inventory(manifest_path: str, output_dir: str, *, kind: str, timeout_s: float = 120) -> dict:
+def collect_inventory(manifest_path: str, output_dir: str, *, kind: str, timeout_s: float = 120,
+                      github_token_env: str | None = None) -> dict:
     """Save a complete immutable inventory or retain a blocked collection report."""
     if kind not in {"engine", "model"}:
         raise ValueError("kind must be engine or model")
     if type(timeout_s) not in (int, float) or not math.isfinite(timeout_s) or not 0 < timeout_s <= 1800:
         raise ValueError("timeout must be finite, positive and at most 1800 seconds")
+    if github_token_env is not None:
+        if kind != "engine":
+            raise ValueError("github_token_env is supported only for engine metadata")
+        if not isinstance(github_token_env, str) or not _ENV_NAME.fullmatch(github_token_env):
+            raise ValueError("github_token_env must be an environment variable name")
     output = Path(output_dir).expanduser().resolve()
     if Path(manifest_path).expanduser().resolve().is_relative_to(output):
         raise ValueError("Output must not contain the input manifest")
@@ -313,17 +331,24 @@ def collect_inventory(manifest_path: str, output_dir: str, *, kind: str, timeout
               "finished_at_utc": None, "metadata_only": True, "model_weights_downloaded": False,
               "source_contents_downloaded": False, "local_files_verified": False,
               "source_independently_attested": False, "gpu_execution_verified": False,
-              "performance_claims_allowed": False, "sources": []}
+              "performance_claims_allowed": False,
+              "github_token_explicitly_selected": github_token_env is not None, "sources": []}
     write_json(output / "collection.json", report)
     deadline = time.monotonic() + timeout_s
+    github_token = None
 
     def get(url):
-        value, headers, evidence = _request_json(url, deadline)
+        if github_token is None:
+            value, headers, evidence = _request_json(url, deadline)
+        else:
+            value, headers, evidence = _request_json(url, deadline, github_token=github_token)
         report["sources"].append(evidence)
         write_json(output / "collection.json", report)
         return value, headers
 
     try:
+        if github_token_env is not None:
+            github_token = _validate_github_token(os.environ.get(github_token_env))
         profile = load_compatibility_manifest(manifest_path)
         report.update(manifest_sha256=manifest_sha256(profile), repo=profile[kind]["repo"],
                       revision=profile[kind]["revision"])
@@ -352,9 +377,11 @@ def main() -> int:
     parser.add_argument("--kind", choices=("engine", "model"), required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--timeout", type=float, default=120)
+    parser.add_argument("--github-token-env", help="Explicit token environment variable for engine GitHub metadata only")
     args = parser.parse_args()
     try:
-        report = collect_inventory(args.manifest, args.output_dir, kind=args.kind, timeout_s=args.timeout)
+        report = collect_inventory(args.manifest, args.output_dir, kind=args.kind, timeout_s=args.timeout,
+                                   github_token_env=args.github_token_env)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     print(json.dumps(report, indent=2, allow_nan=False))

@@ -94,9 +94,12 @@ jobs:
           python-version: '3.12'
       - name: Collect the complete pinned Python source inventory
         id: engine_inventory
+        env:
+          SPECPILOT_GITHUB_TOKEN: ${{ github.token }}
         run: |
           python scripts/collect_phase1_inventory.py \
             --manifest configs/phase1_compatibility_manifest.json --kind engine \
+            --github-token-env SPECPILOT_GITHUB_TOKEN \
             --timeout 120 --output-dir "$SPECPILOT_ENV_EVIDENCE/engine"
       - name: Collect model file hashes without downloading any model files
         if: ${{ !cancelled() }}

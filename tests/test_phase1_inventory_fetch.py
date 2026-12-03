@@ -1,11 +1,12 @@
 """Public metadata collection contracts; no remote requests or model downloads."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import copy
 import hashlib
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
 from pathlib import Path
@@ -145,6 +146,88 @@ class InventoryCollectionTests(unittest.TestCase):
         self.assertEqual([item["path"] for item in inventory["files"]], ["__init__.py", "srt/worker.py"])
         self.assertEqual(inventory["files"][0]["size"], 0)
 
+    def test_default_collection_does_not_discover_environment_tokens(self):
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "unused-default-token",
+                                     "SPECPILOT_GITHUB_TOKEN": "unused-selected-token"}):
+            report, _ = self.collect("engine", engine_pages())
+        self.assertTrue(report["passed"], report)
+        self.assertFalse(report["github_token_explicitly_selected"])
+        self.assertNotIn("unused-", json.dumps(report))
+
+    def test_explicit_engine_token_is_passed_to_each_github_request_but_not_saved(self):
+        token = "ghs_test_only_explicit_token"
+        pages = iter(engine_pages())
+        observed = []
+        def request(url, deadline, *, github_token):
+            self.assertTrue(url.startswith("https://api.github.com/repos/"))
+            self.assertEqual(github_token, token)
+            observed.append(url)
+            value = next(pages)
+            raw = json.dumps(value).encode()
+            return value, {}, {"url": url, "bytes": len(raw),
+                               "response_sha256": hashlib.sha256(raw).hexdigest()}
+        with patch.dict(os.environ, {"SELECTED_GITHUB_TOKEN": token}), \
+                patch.object(collector, "_request_json", side_effect=request):
+            report = collector.collect_inventory(str(MANIFEST), str(self.output), kind="engine",
+                                                 github_token_env="SELECTED_GITHUB_TOKEN")
+        self.assertTrue(report["passed"], report)
+        self.assertEqual(len(observed), 4)
+        self.assertTrue(report["github_token_explicitly_selected"])
+        for path in self.output.iterdir():
+            self.assertNotIn(token, path.read_text())
+            self.assertNotIn("Authorization", path.read_text())
+
+    def test_missing_empty_or_unsafe_explicit_token_is_blocked_before_network(self):
+        for index, value in enumerate((None, "", " ", "token\n", "token\r\nX-Injected: bad", "nonascii-☃")):
+            with self.subTest(value=value):
+                output = self.root / f"invalid-token-{index}"
+                environment = {} if value is None else {"SELECTED_GITHUB_TOKEN": value}
+                with patch.dict(os.environ, environment, clear=True), \
+                        patch.object(collector, "_request_json") as request:
+                    report = collector.collect_inventory(str(MANIFEST), str(output), kind="engine",
+                                                         github_token_env="SELECTED_GITHUB_TOKEN")
+                request.assert_not_called()
+                self.assertEqual(report["status"], "blocked")
+                self.assertFalse(report["passed"])
+                self.assertTrue(report["github_token_explicitly_selected"])
+                self.assertEqual(report, json.loads((output / "collection.json").read_text()))
+                self.assertFalse((output / "inventory.json").exists())
+
+    def test_model_auth_option_is_rejected_before_reading_environment_or_network(self):
+        with patch.object(os.environ, "get", side_effect=AssertionError("must not read token")), \
+                patch.object(collector, "_request_json") as request:
+            with self.assertRaisesRegex(ValueError, "only for engine"):
+                collector.collect_inventory(str(MANIFEST), str(self.output), kind="model",
+                                             github_token_env="SELECTED_GITHUB_TOKEN")
+        request.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_auth_option_requires_an_environment_variable_name(self):
+        for name in (False, 123, "", "1NAME", "token=value", "bad name", "NAME\n"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "environment variable name"):
+                collector.collect_inventory(str(MANIFEST), str(self.output), kind="engine", github_token_env=name)
+        self.assertFalse(self.output.exists())
+
+    def test_cli_authenticated_http_failure_does_not_disclose_token_or_response_body(self):
+        token = "ghs_test_secret_must_not_be_saved"
+        output = io.StringIO()
+        argv = ["collect_phase1_inventory.py", "--manifest", str(MANIFEST), "--kind", "engine",
+                "--output-dir", str(self.output), "--github-token-env", "SELECTED_GITHUB_TOKEN"]
+        with local_response(json.dumps({"message": token}).encode(), status=403,
+                            headers={"Authorization": token, "X-RateLimit-Remaining": token}) as seen, \
+                patch.dict(os.environ, {"SELECTED_GITHUB_TOKEN": token}), \
+                patch.object(collector.sys, "argv", argv), redirect_stdout(output):
+            exit_code = collector.main()
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["headers"]["Authorization"], "Bearer " + token)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["status"], "blocked")
+        self.assertIn("HTTP 403", report["error_message"])
+        self.assertNotIn(token, output.getvalue())
+        self.assertEqual(report, json.loads((self.output / "collection.json").read_text()))
+        self.assertFalse((self.output / "inventory.json").exists())
+
     def test_truncated_git_tree_never_becomes_complete_inventory(self):
         pages = engine_pages(); pages[-1]["truncated"] = True
         report, _ = self.collect("engine", pages)
@@ -259,6 +342,33 @@ class MetadataTransportTests(unittest.TestCase):
         self.assertEqual(evidence["bytes"], 2)
         self.assertNotIn("Authorization", seen[0]["headers"])
         self.assertNotIn("secret", json.dumps(seen))
+
+    def test_explicit_token_is_sent_only_as_github_bearer_header_without_proxy(self):
+        token = "ghs_test_transport_token"
+        with local_response() as seen, patch.dict(os.environ, {"HTTPS_PROXY": "http://127.0.0.1:1"}):
+            value, _, evidence = collector._request_json(self.URL, time.monotonic() + 2, github_token=token)
+        self.assertEqual(value, {})
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["headers"]["Authorization"], "Bearer " + token)
+        self.assertNotIn(token, seen[0]["path"])
+        self.assertNotIn(token, json.dumps(evidence))
+
+    def test_explicit_token_cannot_be_sent_to_hf_or_any_other_host(self):
+        for url in ("https://huggingface.co/api/models/owner/model",
+                    "https://api.github.com.example.com/repos/owner/repo",
+                    "https://api.github.com:443/repos/owner/repo"):
+            with self.subTest(url=url), patch.object(collector.http.client, "HTTPSConnection") as connection:
+                with self.assertRaises(collector.MetadataError):
+                    collector._request_json(url, time.monotonic() + 2, github_token="ghs_test_token")
+                connection.assert_not_called()
+
+    def test_authenticated_redirect_is_refused_without_forwarding_token(self):
+        token = "ghs_test_redirect_token"
+        with local_response(status=302, headers={"Location": "https://huggingface.co/api/models/owner/model"}) as seen:
+            with self.assertRaisesRegex(collector.MetadataError, "302"):
+                collector._request_json(self.URL, time.monotonic() + 2, github_token=token)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["headers"]["Authorization"], "Bearer " + token)
 
     def test_redirect_is_not_followed(self):
         with local_response(status=302, headers={"Location": "https://example.com/secret"}) as seen:

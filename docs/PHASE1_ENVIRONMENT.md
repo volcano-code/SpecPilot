@@ -79,6 +79,15 @@ It refuses redirects, incomplete/truncated trees, unexpected pagination targets,
 duplicate paths and malformed digests. Reports retain response URL/digest/size
 and a deterministic digest of the completed inventory.
 
+Local collection is anonymous by default and never discovers stored credentials.
+The hosted engine-collection step explicitly selects
+`--github-token-env SPECPILOT_GITHUB_TOKEN`, supplied by that step's existing
+`contents: read` GitHub job token. The token is sent only to `api.github.com`;
+it is never sent to Hugging Face, stored in evidence, or inherited by other
+steps through this option. An explicitly selected missing or empty token blocks
+before a request. This addresses the anonymous GitHub API HTTP 403 observed
+during cloud validation without weakening the metadata or file checks.
+
 ```bash
 python scripts/collect_phase1_inventory.py \
   --manifest configs/phase1_compatibility_manifest.json \
