@@ -68,9 +68,10 @@ not import torch/SGLang or load native libraries, and cannot authenticate a
 caller-supplied execution report independently; use reviewed CI artifacts or a
 reviewed repository snapshot as the provenance source.
 
-A lock can later be installed into an isolated engine environment with a tool
-that enforces its hashes. Installation, native-library loading and GPU execution
-are separate gates and are not performed by this workflow.
+The separate [installed-engine qualification workflow](PHASE1_ENGINE_QUALIFICATION.md)
+installs the accepted lock with enforced hashes, checks installed bytes and runs
+CPU native probes. Installation, native-library loading and GPU execution remain
+separate gates; the resolution workflow itself does not perform them.
 
 ## Collect authoritative file metadata
 

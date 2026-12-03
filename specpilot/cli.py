@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import asdict
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import shlex
@@ -281,6 +282,28 @@ def build_parser() -> argparse.ArgumentParser:
     locked.add_argument("--lock", required=True)
     locked.add_argument("--resolution", required=True, help="Resolver evidence associated with the lock")
     _output(locked)
+    install = phase1_commands.add_parser("install", help="Install the frozen wheel lock into a new bounded environment")
+    install.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
+    install.add_argument("--lock", default="environment/phase1/python312/requirements.lock")
+    install.add_argument("--resolution", default="environment/phase1/python312/resolution.json")
+    install.add_argument("--output", required=True, help="New directory for the environment and installation evidence")
+    install.add_argument("--uv", default="uv")
+    install.add_argument("--python", default=sys.executable, help="Existing interpreter; never downloaded or modified")
+    install.add_argument("--timeout", type=float, default=1800)
+    install.add_argument("--min-free-gib", type=float, default=2)
+    install.add_argument("--min-start-free-gib", type=float, default=10)
+    install.add_argument("--max-storage-gib", type=float, default=16)
+    audit = phase1_commands.add_parser("audit-install", help="Audit this interpreter's RECORD files and version-bound engine source")
+    audit.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
+    audit.add_argument("--lock", default="environment/phase1/python312/requirements.lock")
+    audit.add_argument("--engine-inventory", required=True)
+    audit.add_argument("--timeout", type=float, default=600)
+    _output(audit)
+    native = phase1_commands.add_parser("native-probe", help="Run isolated CPU native checks and separate driver diagnostics")
+    native.add_argument("--python", default=sys.executable, help="Previously installed engine interpreter")
+    native.add_argument("--output", required=True, help="New directory for native reports, logs and private caches")
+    native.add_argument("--timeout", type=float, default=600)
+    native.add_argument("--per-probe-timeout", type=float, default=90)
     verify = phase1_commands.add_parser("verify", help="Read-only byte verification against a pinned source/model inventory")
     verify.add_argument("--manifest", default="configs/phase1_compatibility_manifest.json")
     verify.add_argument("--kind", required=True, choices=("engine", "model"))
@@ -336,6 +359,39 @@ def _run(args: argparse.Namespace) -> int:
             result = inspect_locked_environment(args.lock, args.resolution, args.manifest)
             _emit(result, args.output)
             return 0 if result["ready"] else 1
+        if args.phase1_command == "install":
+            from .phase1_install import GIB, install_locked_environment
+            budgets = (args.min_free_gib, args.min_start_free_gib, args.max_storage_gib)
+            if any(not math.isfinite(value) or not math.isfinite(value * GIB) for value in budgets):
+                raise ValueError("Installation disk budgets must be finite")
+            result = install_locked_environment(
+                args.manifest, args.lock, args.resolution, args.output,
+                uv_executable=args.uv, python_executable=args.python, timeout_s=args.timeout,
+                min_free_bytes=int(args.min_free_gib * GIB),
+                min_start_free_bytes=int(args.min_start_free_gib * GIB),
+                max_storage_bytes=int(args.max_storage_gib * GIB))
+            _emit(result)
+            return 0 if result["passed"] else result.get("exit_code", 130) if result["status"] == "interrupted" else 1
+        if args.phase1_command == "audit-install":
+            from .phase1_wheels import audit_installed_environment
+            if args.output:
+                output = Path(args.output).resolve()
+                if output.is_relative_to(Path(sys.prefix).resolve()):
+                    raise ValueError("Audit output must be outside the audited interpreter prefix")
+                for source in (args.manifest, args.lock, args.engine_inventory):
+                    if output == Path(source).resolve() or (output.exists() and Path(source).exists()
+                                                            and output.samefile(source)):
+                        raise ValueError("Audit output must not overwrite its inputs")
+            result = audit_installed_environment(args.manifest, args.lock, args.engine_inventory,
+                                                 timeout_s=args.timeout)
+            _emit(result, args.output)
+            return 0 if result["passed"] else 1
+        if args.phase1_command == "native-probe":
+            from .phase1_native import probe_native_environment
+            result = probe_native_environment(args.output, python_executable=args.python,
+                                              timeout_s=args.timeout, per_probe_timeout_s=args.per_probe_timeout)
+            _emit(result)
+            return result.get("exit_code", 0 if result["passed"] else 1)
         if args.phase1_command == "verify":
             from .phase1_integrity import verify_inventory
             if args.output:

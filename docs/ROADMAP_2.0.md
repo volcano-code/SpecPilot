@@ -47,7 +47,8 @@ Do not describe upstream functionality as original SpecPilot work.
 - Resolve dependencies in an isolated environment; no weights in CPU CI.
 - Implemented: immutable candidate profiles, CPU-only compatibility inspection, and a separate SGLang v0.5.23 Target-only adapter with structural asset checks, owned localhost endpoints, resolved/live identity checks, bounded streaming plus usage validation, and cleanup of the owned Linux session after early exits or signals. CPU CI retains labelled success and failure reports and logs; these do not attest model/GPU execution.
 - Environment tooling: bounded wheel-only dependency resolution, complete installed-version drift checks, immutable upstream inventory collection and streamed byte verification. The [accepted cloud run](https://github.com/volcano-code/SpecPilot/actions/runs/47062454305) resolved 207 packages, verified 4,809 engine Python files and collected complete 19-file model metadata. The [lock and evidence snapshot](../environment/phase1/README.md) is committed.
-- Pending: verify installed-wheel packaging/native libraries and local model bytes, run RTX 5090 D target-only, then validate MTP correctness and memory.
+- Installed-engine tooling: a separate hosted workflow installs the full frozen lock with disk/time bounds, checks exact distributions and dependency metadata, verifies RECORD and version-bound packaged Python source, and runs fixed CPU native probes with explicit driver deferrals. Read its retained reports for the actual qualification outcome; no model weights are downloaded.
+- Pending hardware gates: verify local model bytes, qualify driver-dependent native libraries, run RTX 5090 D target-only, then validate MTP correctness and memory.
 - Gate: resolver passes, snapshot and model assets verified, target-only and MTP smoke pass on SM120 with logs and memory evidence.
 
 ### M2 — Runtime observability (Week 2)

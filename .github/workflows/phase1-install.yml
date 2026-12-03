@@ -1,0 +1,207 @@
+name: Phase 1 engine installation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/phase1-install.yml'
+      - 'configs/phase1_*'
+      - 'specpilot/phase1_*.py'
+      - 'specpilot/compatibility.py'
+      - 'scripts/*phase1*.py'
+      - 'tests/test_phase1_*.py'
+      - 'environment/phase1/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase1-install.yml'
+      - 'configs/phase1_*'
+      - 'specpilot/phase1_*.py'
+      - 'specpilot/compatibility.py'
+      - 'scripts/*phase1*.py'
+      - 'environment/phase1/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase1-install-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  install:
+    name: CPU engine qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      SPECPILOT_INSTALL_ROOT: ci-results/phase1-install
+      PYTHONUNBUFFERED: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      CUDA_VISIBLE_DEVICES: ''
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record runner and recover the accepted source inventory
+        id: prepare
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, platform, shutil, sys, zipfile
+          from pathlib import Path
+          from specpilot.compatibility import load_compatibility_manifest, manifest_sha256
+          from specpilot.io import write_json
+          from specpilot.phase1_integrity import inventory_sha256, load_inventory
+          root = Path(os.environ['SPECPILOT_INSTALL_ROOT']).resolve()
+          root.mkdir(parents=True, exist_ok=False)
+          context = {key: os.environ.get(key) for key in (
+              'GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_REF', 'GITHUB_RUN_ID',
+              'GITHUB_RUN_ATTEMPT', 'RUNNER_OS', 'RUNNER_ARCH')}
+          context.update(python=sys.version, platform=platform.platform(),
+                         disk=shutil.disk_usage(root)._asdict(),
+                         network_namespace=os.readlink('/proc/self/ns/net'),
+                         model_weights_downloaded=False, gpu_execution_verified=False)
+          write_json(root / 'workflow-context.json', context)
+          accepted = json.loads(Path('environment/phase1/evidence.json').read_text())
+          name = 'artifacts/phase1-inventories-47062454305-1.zip'
+          archive = Path('environment/phase1') / name
+          archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
+          if archive_hash != accepted['file_sha256'][name]:
+              raise SystemExit('Committed source inventory archive digest differs')
+          with zipfile.ZipFile(archive) as handle:
+              entry = handle.getinfo('engine/inventory.json')
+              if entry.file_size > 16 * 1024**2:
+                  raise SystemExit('Source inventory exceeds the metadata budget')
+              inventory_path = root / 'engine-inventory.json'
+              inventory_path.write_bytes(handle.read(entry))
+          profile = load_compatibility_manifest('configs/phase1_compatibility_manifest.json')
+          inventory = load_inventory(inventory_path, profile, 'engine')
+          digest = inventory_sha256(inventory)
+          if (digest != accepted['engine_source']['inventory_sha256']
+                  or manifest_sha256(profile) != accepted['manifest_sha256']):
+              raise SystemExit('Accepted inventory or profile binding differs')
+          write_json(root / 'inventory-provenance.json', {
+              'archive_sha256': archive_hash, 'inventory_sha256': digest,
+              'manifest_sha256': manifest_sha256(profile),
+              'source_run': accepted['source_run']['run_url'],
+              'source_revision': inventory['revision'], 'file_count': len(inventory['files']),
+              'independently_attested': False})
+          PY
+      - name: Install the pinned installer tool only
+        run: python -m pip install --disable-pip-version-check 'uv==0.13.9'
+      - name: Install and check the entire frozen wheel environment
+        id: install
+        run: |
+          python scripts/install_phase1_environment.py \
+            --manifest configs/phase1_compatibility_manifest.json \
+            --lock environment/phase1/python312/requirements.lock \
+            --resolution environment/phase1/python312/resolution.json \
+            --output-dir "$SPECPILOT_INSTALL_ROOT/install" \
+            --python "$(command -v python)" --timeout 1800 \
+            --min-start-free-gib 10 --min-free-gib 2 --max-storage-gib 16
+      - name: Audit installed RECORD files and immutable engine Python source
+        id: audit
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          "$SPECPILOT_INSTALL_ROOT/install/env/bin/python" -I -B \
+            scripts/audit_phase1_wheels.py \
+            --manifest configs/phase1_compatibility_manifest.json \
+            --lock environment/phase1/python312/requirements.lock \
+            --engine-inventory "$SPECPILOT_INSTALL_ROOT/engine-inventory.json" \
+            --timeout 600 --output "$SPECPILOT_INSTALL_ROOT/audit.json" \
+            > "$SPECPILOT_INSTALL_ROOT/audit.stdout.json"
+      - name: Probe CPU native libraries without network access
+        id: native
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          SPECPILOT_ABSOLUTE_ROOT="$GITHUB_WORKSPACE/$SPECPILOT_INSTALL_ROOT"
+          set +e
+          sudo -n -- unshare --net --setgid "$(id -g)" --setuid "$(id -u)" -- \
+            "$SPECPILOT_ABSOLUTE_ROOT/install/env/bin/python" -I -S -B \
+            "$GITHUB_WORKSPACE/scripts/probe_phase1_native.py" \
+            --output-dir "$SPECPILOT_ABSOLUTE_ROOT/native" \
+            --timeout 600 --per-probe-timeout 90 \
+            > "$SPECPILOT_ABSOLUTE_ROOT/native.stdout.json"
+          SPECPILOT_PROBE_STATUS=$?
+          set -e
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from specpilot.io import write_json
+          root = Path(os.environ['SPECPILOT_INSTALL_ROOT']).resolve()
+          context = json.loads((root / 'workflow-context.json').read_text())
+          report_path = root / 'native/native.json'
+          report = json.loads(report_path.read_text()) if report_path.is_file() else {}
+          probes = report.get('probes', [])
+          namespaces = [report.get('network_namespace')]
+          namespaces += [(item.get('result') or {}).get('network_namespace') for item in probes]
+          host = context['network_namespace']
+          expected_prefix = str(root / 'install/env')
+          identities_match = all((item.get('result') or {}).get('interpreter', {}).get('prefix')
+                                 == expected_prefix for item in probes)
+          passed = (bool(probes) and all(value and value != host for value in namespaces)
+                    and len(set(namespaces)) == 1 and identities_match)
+          write_json(root / 'network-isolation.json', {
+              'passed': passed, 'host_network_namespace': host,
+              'probe_network_namespaces': namespaces,
+              'expected_interpreter_prefix': expected_prefix,
+              'probe_interpreter_prefixes_match': identities_match,
+              'mechanism': 'unshare --net with runner UID/GID before Python execution',
+              'gpu_execution_verified': False})
+          if not passed:
+              raise SystemExit('Native probes did not prove a separate network namespace')
+          PY
+          exit "$SPECPILOT_PROBE_STATUS"
+      - name: Retain reports and logs including failed checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-installed-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/workflow-context.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/inventory-provenance.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/engine-inventory.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/install/install.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/install/host-inspection.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/install/installed-inspection.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/install/inputs/
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/install/logs/
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/audit.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/audit.stdout.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/native/native.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/native/logs/
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/native.stdout.json
+            ${{ env.SPECPILOT_INSTALL_ROOT }}/network-isolation.json
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Describe the actual qualification scope
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          root = Path(os.environ['SPECPILOT_INSTALL_ROOT'])
+          def read(name):
+              path = root / name
+              return json.loads(path.read_text()) if path.is_file() else {}
+          install, audit, native = map(read, ('install/install.json', 'audit.json', 'native/native.json'))
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
+              stream.write('## CPU engine qualification\n\n')
+              for label, value in (('Installation', install.get('status', 'no report')),
+                                   ('RECORD and source audit', audit.get('status', 'no report')),
+                                   ('Native CPU checks', native.get('status', 'no report'))):
+                  stream.write(f'- {label}: {value}\n')
+              stream.write('\nThe environment is a fresh wheel-only installation of the accepted '
+                           'hash lock. RECORD consistency and independently inventoried Python source '
+                           'are separate checks. Native probes run without a network interface. '
+                           'A specific missing GPU driver can defer a diagnostic; an unexplained import '
+                           'or ABI failure blocks this CPU gate. No model weights are downloaded; '
+                           'model inference and CUDA-kernel execution are not tested. Model, GPU '
+                           'and performance acceptance remain separate.\n')
+          PY
