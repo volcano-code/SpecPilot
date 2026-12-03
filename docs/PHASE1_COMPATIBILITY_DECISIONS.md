@@ -1,6 +1,6 @@
 # Phase 1 — model and engine compatibility
 
-**Evidence snapshot: 2026-12-03.** The recovered source, CPU workflow, compatibility checker and bounded modern Target-only adapter are implemented. The [accepted cloud environment run](https://github.com/volcano-code/SpecPilot/actions/runs/47062454305) resolved 207 wheel packages, verified all 4,809 inventoried engine Python files and collected complete 19-file model metadata. [Full evidence and the lock](../environment/phase1/README.md) are committed. Installed-wheel attestation, local model asset integrity and real GPU execution remain separate gates.
+**Evidence snapshot: 2026-12-03.** The recovered source, CPU workflow, compatibility checker and bounded modern Target-only adapter are implemented. The [accepted cloud environment run](https://github.com/volcano-code/SpecPilot/actions/runs/47062454305) resolved 207 wheel packages, verified all 4,809 inventoried engine Python files and collected complete 19-file model metadata. [Full baseline evidence and the lock](../environment/phase1/README.md) are committed. The subsequent [installed-engine CPU run](../environment/phase1/installation/README.md) passed exact installation, RECORD/source audits and eight native probes, with one strictly identified missing-driver diagnostic pending. Model-byte integrity, GPU execution and performance remain separate gates.
 
 ## Pinned source identities
 
@@ -16,7 +16,7 @@
 
 The annotated engine tag was resolved to its commit, the pinned pyproject was read, and the model revision was checked. The [machine-readable source evidence](evidence/phase1_sources_2026-12-01.json) records source URLs and upstream blob identities.
 
-The engine declares Python >=3.11, Torch 2.14.1, Transformers 5.19.0, Tokenizers 0.23.2, FlashInfer Python cu13 0.7.2, SGLang Kernel 0.4.10, CUDA Python >=13.0 and TorchAudio 2.11.0. These declarations are **not a successful complete dependency resolution**. The candidate package subset is intentionally not a lockfile. Record actual wheel local suffixes and complete transitive requirements before installing an engine environment.
+The engine declares Python >=3.11, Torch 2.14.1, Transformers 5.19.0, Tokenizers 0.23.2, FlashInfer Python cu13 0.7.2, SGLang Kernel 0.4.10, CUDA Python >=13.0 and TorchAudio 2.11.0. These source declarations alone do not qualify an environment. The accepted Python 3.12 lock records the complete transitive graph, and the installed-engine run checks its actual distributions and CPU behavior. Runtime local CUDA suffixes and successful imports do not establish GPU ABI or kernel execution compatibility.
 
 ## Executable contracts
 
@@ -50,7 +50,9 @@ DSpark gamma and DFlash block size have separate schema contracts, but their dra
 | GitHub CPU execution | Read the actual linked Actions run; no archived report substituted |
 | Complete dependency resolution | Actual Linux/Python 3.12 cloud run passed; 207 packages, 4,553 distribution hashes, all exact candidate pins matched |
 | Source checkout Python bytes | Actual pinned checkout passed for all 4,809 inventoried files; installed-wheel equivalence remains separate |
-| Installed source bytes / patch state | Pending for the modern wheel/native libraries; checkout verification does not establish wheel equivalence |
+| Installed distribution/RECORD audit | Passed for all 207 frozen packages and 77,460 hashed file entries; original RECORDs preserved, installed metadata self-consistency is not independent archive attestation |
+| Packaged engine Python source | Passed for 4,718 Git-matching files, 91 explicitly permitted AOT omissions and one separately hashed generated file; legacy patch not applied |
+| Native CPU checks | Eight of nine probes passed; SGLang Kernel import is narrowly deferred for missing `libcuda.so.1`; full GPU/native qualification pending |
 | Local asset layout | Implemented: bounded JSON/tokenizer/index checks and referenced shard presence; no weight integrity claim |
 | Local model asset integrity | Pending; no weights downloaded or attested |
 | Modern target-only bounded smoke adapter | Implemented: owned endpoint, resolved/live identity, complete SSE/usage, bounded session cleanup and durable failure evidence; GPU execution pending |

@@ -8,6 +8,12 @@ the reviewed source. This gate installs the accepted 207-package Python 3.12
 lock on a GitHub-hosted Ubuntu 24.04 runner and records those separate outcomes.
 It is the next step after the [accepted dependency/source baseline](../environment/phase1/README.md).
 
+**Accepted execution:** [run 47115527135](https://github.com/volcano-code/SpecPilot/actions/runs/47115527135)
+passed on 2026-12-03. Its [public evidence snapshot](../environment/phase1/installation/README.md)
+records all 207 installed packages, 77,460 hashed RECORD entries, 4,718
+Git-matching packaged Python files, eight passed native probes and one
+missing-driver diagnostic. This qualifies the installed CPU environment only.
+
 The **Phase 1 engine installation** workflow runs independently of the small
 Python 3.11/3.12 software regression matrix. It installs engine wheels, including
 CUDA runtime dependencies, but does not download model weights, start a serving
@@ -206,7 +212,7 @@ to the public source repository. A failing installation, audit or
 non-hardware native check fails the job rather than being masked by artifact
 upload or summary steps.
 
-Once this cloud gate passes, the next hardware task is to inspect current
+With this cloud gate passed, the next hardware task is to inspect current
 local disk/glibc/driver conditions, stage the immutable model snapshot under
 `/data/SpecPilot_Development`, verify all model bytes, and execute the modern
 Target-only adapter on the RTX 5090 D. No previous CPU or metadata result can

@@ -4,6 +4,12 @@ This snapshot preserves the actual cloud result from **2026-12-03** for
 `qwen38-target-only-sm120`. It is a reproducible dependency and source baseline,
 not an installed-engine or GPU qualification.
 
+The subsequent **0.6.0.dev5 installed-engine CPU gate passed** using this exact
+frozen lock. Its [separate acceptance snapshot](installation/README.md) records
+the 207-package installation, installed-byte/source audit and native CPU checks.
+The table below continues to describe this earlier dependency/source run only;
+the historical reports and accepted lock have not been replaced.
+
 ## Verified result
 
 | Gate | Observed result |
@@ -53,8 +59,10 @@ python -m specpilot phase1 check-lock \
 This checks all locked installed versions plus Python, architecture and the
 glibc minimum. It does not install packages. A development interpreter without
 the engine dependency set correctly returns exit 1 even when the saved lock's
-consistency checks pass. Installation must enforce the lock's hashes; native
-imports and real GPU execution remain separate acceptance work.
+consistency checks pass. Installation must enforce the lock's hashes. Use the
+[managed installer and qualification commands](../../docs/PHASE1_ENGINE_QUALIFICATION.md)
+to reproduce the accepted installed layout and CPU checks; real GPU execution
+remains a separate gate.
 
 Extract the complete inventory evidence into a fresh ignored results directory:
 

@@ -6,7 +6,9 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev5**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes. An [accepted real cloud run](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The new [engine qualification gate](docs/PHASE1_ENGINE_QUALIFICATION.md) installs that full frozen lock in a fresh bounded environment, audits installed files and compares packaged Python source, then performs fixed CPU native checks in a separate network namespace. Actual qualification is determined by its retained Actions reports. Real SM120 model execution remains pending.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev5**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
+
+The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Python 3.11 and 3.12 each passed 721 software tests. Real SM120 model execution remains pending.
 
 | Area | Implemented scope |
 | --- | --- |
@@ -15,7 +17,7 @@ The recovered v0.5.0 source and its original 407-test suite are now included. De
 | Data and lifecycle | Immutable datasets, group separation, environment binding, audited captures, controlled experiment stages |
 | Phase 1 compatibility | Pinned model/engine identity, separate target-only/MTP profiles, strict action contracts, metadata mismatch reports, modern Target-only adapter |
 | Environment preparation | Hashed wheel resolution, full lock inspection, pinned source/model inventories and read-only byte comparison; source-checkout scope is separate from installed-wheel equivalence |
-| Installed engine qualification | Bounded wheel-only installation, exact distribution/version checks, RECORD byte consistency, version-bound packaged-source comparison, CPU native checks and explicit driver diagnostics |
+| Installed engine qualification | Accepted real 207-package installation, complete locked RECORD audit and version-bound packaged-source comparison; eight native probes passed, one driver-dependent probe pending |
 | Reproducible package layout | Hash-bound isolation of the DLPack/FlashInfer top-level file collision, unchanged original RECORDs, final dependency checks through the target interpreter |
 | Runtime reliability | Live endpoint ownership, resolved configuration checks, complete SSE/usage validation, signal handling, orphan-worker cleanup, retained failure evidence |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
@@ -44,7 +46,7 @@ python scripts/validate_phase1_runtime.py --output-dir ci-results/phase1-runtime
 python scripts/validate_package.py
 ```
 
-The runtime and CLI use Python's standard library; NumPy is the optional learning/test dependency. CPU checks do not install SGLang, import CUDA libraries, download model weights, or allocate GPU memory.
+The runtime and CLI use Python's standard library; NumPy is the optional learning/test dependency. These software-regression commands do not install SGLang, import CUDA libraries, download model weights, or allocate GPU memory. The separate engine-qualification workflow installs the real engine dependencies and checks CPU/native behavior without model inference.
 
 ### Check an engine environment
 
@@ -64,6 +66,7 @@ The two Phase 1 manifests are candidate identity contracts. The modern adapter c
 
 - [Dependency locks and source/model byte verification](docs/PHASE1_ENVIRONMENT.md)
 - [Installed engine and CPU native qualification](docs/PHASE1_ENGINE_QUALIFICATION.md)
+- [Accepted installed-engine results and public evidence](environment/phase1/installation/README.md)
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
 - [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)

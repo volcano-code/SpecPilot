@@ -196,6 +196,14 @@ Both environment jobs passed. Full original source/model evidence, the resolver
 record and the usable lock are committed so Actions artifact expiry does not
 erase the accepted baseline. Earlier blocked attempts are retained and explained.
 
-Remaining gates are installed-wheel/source packaging verification, complete local
-model-byte verification, native/CUDA loading, and real RTX 5090 D Target-only
-execution before MTP qualification.
+The subsequent [installed-engine CPU acceptance](../environment/phase1/installation/README.md)
+passed with the unchanged frozen lock: 207 installed packages, 77,460 hashed
+RECORD entries, 4,718 Git-matching packaged Python files, eight successful native
+probes and one narrowly identified missing-driver diagnostic. A fresh resolver
+run observed FastAPI 0.165.1 instead of the frozen 0.165.0; this candidate was
+recorded separately and did not replace the accepted installation input.
+
+Remaining gates are complete local model-byte verification, driver-dependent
+native/CUDA execution, and real RTX 5090 D Target-only inference before MTP
+correctness and memory qualification. Installed RECORD consistency does not
+independently attest original wheel archives or establish GPU compatibility.
