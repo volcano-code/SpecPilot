@@ -6,7 +6,8 @@
 
 Independent software development continues on hosted CPU runners while the M1
 hardware gates remain pending. The current sequence is client/runtime observation,
-service admission and deadlines, then deployment and experiment integration.
+service admission and deadlines, authenticated tenant controls, then deployment
+and experiment integration.
 Hardware-dependent behavior receives separate validation on the intended device;
 the pending GPU gate does not stop the independent cloud implementation work.
 
@@ -84,6 +85,7 @@ Do not describe upstream functionality as original SpecPilot work.
 
 ### M5 — SLO admission and resource accounting (Weeks 5–6)
 - First independent cloud increment implemented in dev7: a real ASGI text-stream gateway with bounded FIFO request admission, a shared absolute request deadline, downstream backpressure, disconnect cancellation and bounded cleanup. CPU fixtures observe actual upstream connection closure and capacity reuse. This does not establish engine/GPU cancellation, workload fairness, tenant quotas or KV/GDN capacity.
+- Dev8 implements [authenticated tenant controls](SERVICE_TENANCY.md): one atomic global/tenant admission gate, FIFO among eligible waiters, per-alias request-credit buckets, body/output/deadline limits and schema 3 per-tenant replay. Actual HTTP fixtures verify cross-tenant progress and cleanup. These limits do not imply weighted fairness, guaranteed latency, distributed quota state or GPU memory isolation.
 - Separate gateway admission from SGLang continuous batching.
 - Bounded queues, deadlines, cancellation, tenant limits and overload responses.
 - Account for KV and hybrid GDN/SSM pools.
@@ -97,7 +99,7 @@ Do not describe upstream functionality as original SpecPilot work.
 - Gate: correctness, microbenchmark and end-to-end paired evidence.
 
 ### M7 — Deployable serving platform (Weeks 7–8)
-- Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Authentication, public listeners, tenant controls, rotating telemetry, deployment packaging and the soak gate remain pending. Service dependencies are isolated from the immutable engine installation.
+- Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Dev8 adds private key generation, separate admin/generation roles, scoped tenant status, bounded key rotation by restart, tenant quotas and rate limits. External TLS deployment, rotating telemetry, deployment packaging and the soak gate remain pending. Service dependencies remain isolated from the immutable engine installation.
 - SGLang OpenAI-compatible API plus SpecPilot gateway/control plane.
 - Authentication, tenant quotas, rate limits, deadlines, cancellation, health/readiness, config versioning and rollback.
 - Prometheus, Grafana, structured logs and OpenTelemetry.

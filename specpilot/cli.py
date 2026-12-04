@@ -89,6 +89,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     service = commands.add_parser("service", help="Validate or run a bounded single-process streaming gateway")
     service_commands = service.add_subparsers(dest="service_command", required=True)
+    service_key = service_commands.add_parser("keygen", help="Create a private service key file and print its verifier")
+    service_key.add_argument("--output", required=True, help="New private JSON credential file; existing files are never replaced")
     validate_service = service_commands.add_parser("validate", help="Check the gateway config without launching a service")
     validate_service.add_argument("--config", required=True)
     validate_service.add_argument("--output", help="Optional new JSON report file; existing files are never replaced")
@@ -403,6 +405,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _run(args: argparse.Namespace) -> int:
     if args.command == "service":
+        if args.service_command == "keygen":
+            from .service_access import create_service_key
+            print(json.dumps(create_service_key(args.output), indent=2, sort_keys=True))
+            return 0
         if args.service_command == "validate":
             from .service import validate_service_config
             result = validate_service_config(args.config)

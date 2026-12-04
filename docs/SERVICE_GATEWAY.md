@@ -14,9 +14,10 @@ batching and device resources. Closing an upstream HTTP connection does not prov
 that a particular engine stops its GPU work or releases KV state.
 
 This increment implements a specific OpenAI-compatible **text-stream subset**.
-It is not the complete OpenAI API, an authenticated public endpoint, a distributed
-scheduler, or a GPU capacity certification. Tenant authentication/quotas,
-deployment packaging and long-running telemetry rotation are subsequent tasks.
+Dev8 adds opt-in [bearer authentication and tenant quotas](SERVICE_TENANCY.md).
+The default configuration retains local anonymous access. The listener remains
+loopback; external TLS deployment, distributed scheduling, GPU capacity
+qualification and long-running telemetry rotation remain separate tasks.
 
 ## Separate environment and commands
 
@@ -65,6 +66,10 @@ module imports work without installing service dependencies.
 
 Unknown configuration keys and duplicate JSON keys are rejected. Defaults are
 materialized in the validated config and its SHA-256 fingerprint.
+Configuration files are bounded to 256 KiB. An optional `access` object selects
+explicit local or bearer mode. In bearer mode, public reports and the public
+configuration fingerprint omit verifier values; the tenancy guide defines this
+scope and the stricter per-tenant limits.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -105,7 +110,7 @@ limits if someone creates several workers or replicas.
 | --- | --- |
 | `GET /healthz` | Gateway liveness |
 | `GET /readyz` | Operational readiness: started, not failed and not draining/closed; explicitly `upstream_verified=false` |
-| `GET /status` | Active/queued/live counts, limits, peaks, cumulative outcomes and fixed failure code |
+| `GET /status` | Active/queued/live counts, limits, peaks and outcomes; bearer mode requires a credential and restricts tenant keys to their own view |
 | `POST /v1/chat/completions` | Validated single-choice text SSE forwarding |
 
 Readiness does not advertise a free slot: a fully occupied active/queued capacity
@@ -144,7 +149,9 @@ outside this first profile.
 
 ## Deadline, overload and cancellation behavior
 
-FIFO admission is distinct from SGLang's scheduling. Overload is rejected before
+FIFO admission is distinct from SGLang's scheduling. Local mode preserves global
+FIFO; bearer mode promotes the oldest eligible request and preserves tenant FIFO.
+Overload is rejected before
 starting a backend attempt, and no queue event is invented for a rejected ticket.
 Expired queue entries cannot be promoted. All ticket releases are idempotent.
 
@@ -252,8 +259,9 @@ completed backend with failed downstream DONE, repeated cancellation during
 asynchronous cleanup, observation budgets and derived-report write failure.
 These fixture timings are not production serving or GPU performance results.
 
-Next cloud work is authenticated tenant admission and per-tenant limits, followed
-by deployment, rotating telemetry and a fault/soak protocol. Engine cancellation,
+Dev8 implements authenticated tenant admission, per-tenant limits and schema 3
+replay in the [tenancy guide](SERVICE_TENANCY.md). Next cloud work is deployment,
+rotating telemetry and a fault/soak protocol. Engine cancellation,
 device memory accounting and real model performance still require their own
 integration gates.
 

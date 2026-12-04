@@ -17,12 +17,13 @@ import re
 import uuid
 
 from . import __version__
-from .admission import AdmissionExpired, AdmissionGate, AdmissionRejected
+from .admission import AdmissionExpired, AdmissionGate, AdmissionRejected, TenantLimit
 from .io import write_json
 from .observability import ObservationError, RequestJournal
 from .phase1_http import ObservationRecordingError, Phase1HTTPError, _endpoint
 from .rounds import strict_json_loads
 from .service_backend import DownstreamDisconnected
+from .service_access import AccessConfig, AuthenticationError, Authenticator
 
 
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
@@ -33,6 +34,8 @@ _ERRORS = {
     "invalid_request": (400, "Request does not match the supported text-stream contract."),
     "request_too_large": (413, "Request body exceeds the configured byte limit."),
     "overload": (503, "Gateway admission capacity is full."),
+    "tenant_capacity": (429, "Tenant admission capacity is full."),
+    "rate_limited": (429, "Tenant request rate limit was reached."),
     "service_unavailable": (503, "Gateway is not accepting requests."),
     "deadline_exceeded": (504, "The shared request deadline was exceeded."),
     "upstream_failed": (502, "The upstream stream did not complete successfully."),
@@ -55,6 +58,7 @@ class ServiceConfig:
     journal_max_events: int = 1000000
     journal_max_bytes: int = 67108864
     journal_max_requests: int = 100000
+    access: AccessConfig | None = None
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version != 1:
@@ -73,37 +77,64 @@ class ServiceConfig:
                 raise ValueError(f"{name} must be an integer in [{lower}, {upper}]")
         for name, upper in (("request_timeout_s", 3600), ("shutdown_timeout_s", 30)):
             value = getattr(self, name)
-            if type(value) not in (int, float) or not math.isfinite(value) or not 0 < value <= upper:
+            if type(value) not in (int, float) or not 0 < value <= upper or not math.isfinite(value):
                 raise ValueError(f"{name} must be finite, positive and at most {upper}")
+        if isinstance(self.access, dict):
+            object.__setattr__(self, "access", AccessConfig.from_dict(self.access))
+        if self.access is not None and not isinstance(self.access, AccessConfig):
+            raise ValueError("access must be a supported access configuration")
+        if self.access is not None:
+            for tenant in self.access.tenants:
+                for name in ("max_active_requests", "max_queued_requests", "request_timeout_s",
+                             "max_request_bytes", "max_output_tokens"):
+                    if getattr(tenant, name) > getattr(self, name):
+                        raise ValueError("Tenant limits cannot exceed the gateway limits")
 
     @classmethod
     def from_dict(cls, value):
         names = {field.name for field in fields(cls)}
         if not isinstance(value, dict) or set(value) - names or not {"model", "upstream_base_url"} <= set(value):
             raise ValueError("Service configuration has unknown or missing fields")
+        if "access" in value and not isinstance(value["access"], dict):
+            raise ValueError("Explicit service access must be a configuration object")
         return cls(**value)
 
     def as_dict(self):
-        return asdict(self)
+        value = asdict(self)
+        if self.access is None:
+            value.pop("access")
+        else:
+            value["access"] = self.access.as_dict()
+        return value
 
     def summary(self):
         normalized = self.as_dict()
+        if self.access is not None:
+            normalized["access"] = self.access.public_dict()
         digest = hashlib.sha256(json.dumps(normalized, sort_keys=True, separators=(",", ":"),
                                            allow_nan=False).encode()).hexdigest()
-        return {"schema_version": 1, "operation": "service_config_validate", "passed": True,
+        result = {"schema_version": 1, "operation": "service_config_validate", "passed": True,
                 "config": normalized, "config_sha256": digest,
                 "scope": "single_process_loopback_text_stream_gateway",
                 "configuration_only": True, "upstream_verified": False,
                 "model_execution_verified": False, "gpu_execution_verified": False,
                 "performance_claims_allowed": False}
+        if self.access is not None:
+            result["credential_verifiers_included"] = False
+            result["config_hash_scope"] = "public_policy_without_credentials"
+        return result
 
 
 def load_service_config(path):
     with Path(path).expanduser().open("rb") as stream:
-        raw = stream.read(65537)
-    if len(raw) > 65536:
-        raise ValueError("Service configuration exceeds 64 KiB")
-    return ServiceConfig.from_dict(strict_json_loads(raw.decode("utf-8")))
+        raw = stream.read(262145)
+    if len(raw) > 262144:
+        raise ValueError("Service configuration exceeds 256 KiB")
+    try:
+        value = strict_json_loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeError, RecursionError):
+        raise ValueError("Service configuration must be strict UTF-8 JSON") from None
+    return ServiceConfig.from_dict(value)
 
 
 def validate_service_config(path):
@@ -136,6 +167,8 @@ class _RequestState:
     response_finished: bool = False
     disconnected: bool = False
     interrupted_cleanup: bool = False
+    tenant: object = None
+    retry_after_s: int | None = None
 
 
 class _RequestEvents:
@@ -156,7 +189,13 @@ class Gateway:
     def __init__(self, config: ServiceConfig, output_dir):
         self.config = config
         self.output_dir = Path(output_dir).expanduser().absolute()
-        self.gate = AdmissionGate(config.max_active_requests, config.max_queued_requests)
+        self._auth = (Authenticator(config.access) if config.access is not None
+                      and config.access.mode == "bearer" else None)
+        policies = config.access.tenants if self._auth else ()
+        limits = {p.tenant_id: TenantLimit(p.max_active_requests, p.max_queued_requests,
+                                         p.requests_per_minute, p.burst) for p in policies}
+        self.gate = AdmissionGate(config.max_active_requests, config.max_queued_requests,
+                                  tenant_limits=limits if self._auth else None)
         self.run_id = uuid.uuid4().hex
         self._journal = self._client = None
         self._started = self._closing = self._closed = False
@@ -165,15 +204,39 @@ class Gateway:
         self._start_lock, self._close_lock = asyncio.Lock(), asyncio.Lock()
         self._owners = set()
         self._counters = Counter({name: 0 for name in _COUNTERS})
+        self._access_counters = Counter(authentication_failed=0, authorization_failed=0,
+                                        authenticated_generation=0, authenticated_status=0)
+        if self._auth:
+            self._counters.update(tenant_capacity=0, rate_limited=0)
+        self._tenant_counters = {p.tenant_id: Counter(self._counters) for p in policies}
         self._report = None
+
+    def _count(self, name, state=None):
+        self._counters[name] += 1
+        if state is not None and state.tenant is not None:
+            self._tenant_counters[state.tenant.tenant_id][name] += 1
 
     def status(self):
         state = "failed" if self._fatal else "closed" if self._closed else "draining" if self._closing else "running" if self._started else "starting"
-        return {"schema_version": 1, "status": state, "run_id": self.run_id,
+        result = {"schema_version": 1, "status": state, "run_id": self.run_id,
                 "admission": self.gate.snapshot(), "counters": dict(self._counters),
                 "upstream_verified": False, "model_execution_verified": False,
                 "gpu_execution_verified": False, "performance_claims_allowed": False,
                 "failure": self._fatal}
+        if self._auth:
+            result["access"] = {"mode": "bearer", "counters": dict(self._access_counters)}
+            result["tenant_counters"] = {key: dict(value) for key, value in self._tenant_counters.items()}
+        return result
+
+    def _tenant_status(self, tenant):
+        full = self.status()
+        return {"schema_version": 1, "status": full["status"], "tenant_id": tenant.tenant_id,
+                "admission": full["admission"]["tenants"][tenant.tenant_id],
+                "counters": dict(self._tenant_counters[tenant.tenant_id]),
+                "limits": {name: getattr(tenant, name) for name in (
+                    "request_timeout_s", "max_request_bytes", "max_output_tokens")},
+                "upstream_verified": False, "model_execution_verified": False,
+                "gpu_execution_verified": False, "performance_claims_allowed": False}
 
     def _fail(self, code):
         if self._fatal is None:
@@ -193,7 +256,8 @@ class Gateway:
                 self.output_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
                 self._journal = RequestJournal(
                     self.output_dir / "observations", run_id=self.run_id,
-                    producer="service_gateway", max_events=self.config.journal_max_events,
+                    producer="service_gateway_authenticated" if self._auth else "service_gateway",
+                    max_events=self.config.journal_max_events,
                     max_bytes=self.config.journal_max_bytes,
                     max_requests=self.config.journal_max_requests)
                 self._client = client
@@ -215,7 +279,7 @@ class Gateway:
             self._journal.emit(kind, state.request_id, **data)
         except Exception:
             state.recording_failed = True
-            self._counters["recording_failures"] += 1
+            self._count("recording_failures", state)
             self._fail("observation_recording_failed")
             raise ObservationError("Gateway observation recording failed") from None
         except BaseException:
@@ -233,7 +297,7 @@ class Gateway:
         elif kind == "attempt_finished":
             state.attempt_outcome = data["outcome"]
 
-    async def _cancel_tasks(self, tasks, reason):
+    async def _cancel_tasks(self, tasks, reason, state=None):
         tasks = {task for task in tasks if task is not None}
         for task in tasks:
             if not task.done():
@@ -245,7 +309,7 @@ class Gateway:
             if not task.cancelled():
                 task.exception()
         if pending:
-            self._counters["cleanup_failures"] += 1
+            self._count("cleanup_failures", state)
             self._fail("request_cleanup_timeout")
         return not pending
 
@@ -293,14 +357,28 @@ class Gateway:
             return self._report
 
     @staticmethod
-    async def _json_response(send, status, value, *, request_id=None):
+    async def _json_response(send, status, value, *, request_id=None, extra_headers=()):
         body = json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
         headers = [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
                    (b"cache-control", b"no-store")]
         if request_id is not None:
             headers.append((b"x-specpilot-request-id", request_id.encode()))
+        headers.extend(extra_headers)
         await send({"type": "http.response.start", "status": status, "headers": headers})
         await send({"type": "http.response.body", "body": body, "more_body": False})
+
+    async def _authenticate(self, scope, send):
+        try:
+            return self._auth.authenticate(scope.get("headers", []))
+        except AuthenticationError:
+            self._access_counters["authentication_failed"] += 1
+            try:
+                async with asyncio.timeout(0.25):
+                    await self._json_response(send, 401, {"error": {"code": "unauthorized"}},
+                        extra_headers=((b"www-authenticate", b'Bearer realm="specpilot"'),))
+            except (OSError, TimeoutError):
+                pass
+            return None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "lifespan":
@@ -308,10 +386,18 @@ class Gateway:
             return
         if scope["type"] != "http":
             raise ValueError("Gateway supports HTTP and lifespan only")
+        started = asyncio.get_running_loop().time()
         path, method = scope.get("path", ""), scope.get("method", "")
         if method == "GET" and path in {"/healthz", "/readyz", "/status"}:
+            principal = None
+            if path == "/status" and self._auth:
+                principal = await self._authenticate(scope, send)
+                if principal is None:
+                    return
+                self._access_counters["authenticated_status"] += 1
             ready = self._started and not (self._fatal or self._closing or self._closed)
-            value = self.status() if path == "/status" else {
+            value = (self._tenant_status(principal.tenant) if principal and principal.role == "tenant"
+                     else self.status()) if path == "/status" else {
                 "status": "ok" if path == "/healthz" else "ready" if ready else "unavailable",
                 "service": "specpilot-gateway", "version": __version__,
                 "scope": "gateway_admission", "upstream_verified": False}
@@ -323,10 +409,26 @@ class Gateway:
         if method != "POST":
             await self._json_response(send, 405, {"error": {"code": "method_not_allowed"}})
             return
+        tenant = None
+        if self._auth:
+            principal = await self._authenticate(scope, send)
+            if principal is None:
+                return
+            if principal.role != "tenant":
+                self._access_counters["authorization_failed"] += 1
+                try:
+                    async with asyncio.timeout(0.25):
+                        await self._json_response(send, 403, {"error": {"code": "forbidden"}})
+                except (OSError, TimeoutError):
+                    pass
+                return
+            tenant = principal.tenant
         if not self._started or self._fatal or self._closing or self._closed:
             await self._json_response(send, 503, {"error": {"code": "service_unavailable"}})
             return
-        await self._request(scope, receive, send)
+        if self._auth:
+            self._access_counters["authenticated_generation"] += 1
+        await self._request(scope, receive, send, tenant=tenant, started=started)
 
     async def _lifespan(self, receive, send):
         while True:
@@ -349,7 +451,7 @@ class Gateway:
                 await send({"type": "lifespan.shutdown.complete"})
                 return
 
-    def _headers(self, scope, started):
+    def _headers(self, scope, started, tenant=None):
         headers = {}
         for name, value in scope.get("headers", []):
             name = name.lower()
@@ -367,9 +469,9 @@ class Gateway:
         if length is not None:
             if not re.fullmatch(rb"[0-9]{1,12}", length):
                 raise _RequestError("invalid_request")
-            if int(length) > self.config.max_request_bytes:
+            if int(length) > (tenant.max_request_bytes if tenant else self.config.max_request_bytes):
                 raise _RequestError("request_too_large")
-        budget = self.config.request_timeout_s
+        budget = tenant.request_timeout_s if tenant else self.config.request_timeout_s
         requested = headers.get(b"x-specpilot-timeout-ms")
         if requested is not None:
             if not re.fullmatch(rb"[0-9]{1,8}", requested) or not 0 < int(requested) <= budget * 1000:
@@ -377,7 +479,8 @@ class Gateway:
             budget = int(requested) / 1000
         return started + budget, None if length is None else int(length)
 
-    async def _receive(self, receive, body_ready, expected_length):
+    async def _receive(self, receive, body_ready, expected_length, max_bytes=None):
+        maximum = self.config.max_request_bytes if max_bytes is None else max_bytes
         body = bytearray()
         complete = False
         while True:
@@ -389,7 +492,7 @@ class Gateway:
             chunk = message.get("body", b"")
             if not isinstance(chunk, bytes) or type(message.get("more_body", False)) is not bool:
                 raise _RequestError("invalid_request")
-            if len(body) + len(chunk) > self.config.max_request_bytes:
+            if len(body) + len(chunk) > maximum:
                 raise _RequestError("request_too_large")
             body.extend(chunk)
             if not message.get("more_body", False):
@@ -399,7 +502,7 @@ class Gateway:
                 body_ready.set_result(bytes(body))
                 body.clear()
 
-    def _payload(self, raw):
+    def _payload(self, raw, tenant=None):
         try:
             payload = strict_json_loads(raw.decode("utf-8"))
             allowed = {"model", "messages", "stream", "stream_options", "max_tokens", "temperature", "top_p", "stop", "n"}
@@ -416,8 +519,9 @@ class Gateway:
                         or not isinstance(message["content"], str)):
                     raise ValueError
                 message["content"].encode("utf-8")
-            maximum = payload.get("max_tokens", self.config.max_output_tokens)
-            if type(maximum) is not int or not 1 <= maximum <= self.config.max_output_tokens:
+            cap = tenant.max_output_tokens if tenant else self.config.max_output_tokens
+            maximum = payload.get("max_tokens", cap)
+            if type(maximum) is not int or not 1 <= maximum <= cap:
                 raise ValueError
             if "n" in payload and (type(payload["n"]) is not int or payload["n"] != 1):
                 raise ValueError
@@ -450,7 +554,7 @@ class Gateway:
         self._record(state, "request_admitted")
         if asyncio.get_running_loop().time() >= state.deadline:
             raise AdmissionExpired("request deadline exceeded")
-        payload = self._payload(await body_ready)
+        payload = self._payload(await body_ready, state.tenant)
 
         async def send_event(data):
             if not state.response_started:
@@ -483,7 +587,9 @@ class Gateway:
                 data = ("data: " + json.dumps(error, separators=(",", ":")) + "\n\n").encode()
                 await send({"type": "http.response.body", "body": data, "more_body": False})
             else:
-                await self._json_response(send, status, error, request_id=state.request_id)
+                headers = ((b"retry-after", str(state.retry_after_s).encode()),) if state.retry_after_s is not None else ()
+                await self._json_response(send, status, error, request_id=state.request_id,
+                                          extra_headers=headers)
         try:
             # Error signalling has a separate, small cleanup grace. Generation
             # never gets a fresh request budget after timeout.
@@ -493,23 +599,29 @@ class Gateway:
         except (OSError, TimeoutError):
             state.disconnected = True
 
-    async def _request(self, scope, receive, send):
+    async def _request(self, scope, receive, send, *, tenant=None, started=None):
         loop = asyncio.get_running_loop()
-        started = loop.time()
-        state = _RequestState(uuid.uuid4().hex, started + self.config.request_timeout_s)
+        started = loop.time() if started is None else started
+        state = _RequestState(uuid.uuid4().hex,
+                              started + (tenant.request_timeout_s if tenant else self.config.request_timeout_s),
+                              tenant=tenant)
         owner = asyncio.current_task()
         self._owners.add(owner)
-        self._counters["requests_seen"] += 1
+        self._count("requests_seen", state)
         work = receiver = fatal_wait = body_ready = None
         outcome, error_code, cancel_reason = "service_unavailable", None, "caller_cancelled"
         interrupted = False
         try:
-            self._record(state, "request_registered", planned_ns=None, completion_rule="content_finish_done")
-            state.deadline, length = self._headers(scope, started)
-            state.ticket = self.gate.reserve(state.request_id, state.deadline)
+            identity = {"tenant_id": tenant.tenant_id} if tenant else {}
+            self._record(state, "request_registered", planned_ns=None,
+                         completion_rule="content_finish_done", **identity)
+            state.deadline, length = self._headers(scope, started, tenant)
+            state.ticket = self.gate.reserve(state.request_id, state.deadline,
+                                             tenant_id=tenant.tenant_id if tenant else None)
             self._record(state, "request_queued")
             body_ready = loop.create_future()
-            receiver = asyncio.create_task(self._receive(receive, body_ready, length))
+            receiver = asyncio.create_task(self._receive(receive, body_ready, length,
+                tenant.max_request_bytes if tenant else self.config.max_request_bytes))
             work = asyncio.create_task(self._work(state, body_ready, send))
             fatal_wait = asyncio.create_task(self._failure_event.wait())
             done, _ = await asyncio.wait({work, receiver, fatal_wait},
@@ -527,33 +639,37 @@ class Gateway:
         except AdmissionRejected as exc:
             if exc.code == "overload":
                 outcome, error_code = "admission_rejected", "overload"
-                self._counters["overload"] += 1
+                self._count("overload", state)
+            elif exc.code in {"tenant_capacity", "rate_limited"}:
+                outcome, error_code = "quota_rejected", exc.code
+                state.retry_after_s = exc.retry_after_s
+                self._count(exc.code, state)
             else:
                 outcome, error_code = "service_unavailable", "service_unavailable"
         except (AdmissionExpired, TimeoutError):
             outcome = "client_queue_timeout" if state.queued and not state.admitted else "timeout"
             error_code, cancel_reason = "deadline_exceeded", "request_deadline_exceeded"
-            self._counters["deadline_exceeded"] += 1
+            self._count("deadline_exceeded", state)
         except _RequestError as exc:
             outcome, error_code = "invalid_request", exc.code
-            self._counters["invalid_request"] += 1
+            self._count("invalid_request", state)
         except _ClientDisconnected:
             outcome, cancel_reason, state.disconnected = "cancelled", "client_disconnected", True
-            self._counters["client_disconnected"] += 1
+            self._count("client_disconnected", state)
         except asyncio.CancelledError:
             outcome, cancel_reason, interrupted = "cancelled", "service_stopping" if self._closing else "caller_cancelled", True
             state.disconnected = True
-            self._counters["cancelled"] += 1
+            self._count("cancelled", state)
         except (ObservationError, ObservationRecordingError):
             outcome = "internal_error" if state.attempt_id else "service_unavailable"
             error_code = "recording_failed"
             self._fail("observation_recording_failed")
         except Phase1HTTPError as exc:
             outcome, error_code = exc.outcome, "upstream_failed"
-            self._counters["upstream_failed"] += 1
+            self._count("upstream_failed", state)
         except (OSError, DownstreamDisconnected):
             outcome, state.disconnected = "cancelled", True
-            self._counters["client_disconnected"] += 1
+            self._count("client_disconnected", state)
         except Exception:
             outcome, error_code = "internal_error" if state.attempt_id else "service_unavailable", "internal_error"
         finally:
@@ -579,7 +695,7 @@ class Gateway:
                               body_ready, outcome, error_code, cancel_reason):
         owned_tasks = {task for task in (work, receiver, fatal_wait) if task is not None}
         try:
-            cleanup_complete = await self._cancel_tasks(owned_tasks, cancel_reason)
+            cleanup_complete = await self._cancel_tasks(owned_tasks, cancel_reason, state)
             if not cleanup_complete:
                 error_code = "service_unavailable"
             if error_code:
@@ -607,7 +723,7 @@ class Gateway:
                     pass
             if state.ticket is not None and cleanup_complete:
                 self.gate.release(state.ticket)
-            self._counters["requests_completed" if outcome == "completed" and not state.recording_failed else "requests_failed"] += 1
+            self._count("requests_completed" if outcome == "completed" and not state.recording_failed else "requests_failed", state)
             self._owners.discard(owner)
 
 

@@ -6,6 +6,13 @@ which adds admission events and separates backend completion from downstream
 request completion. Old schema 1 files retain their existing validation and report
 shape; a dev6 reader intentionally rejects the new gateway version.
 
+Dev8 adds [authenticated service schema 3](SERVICE_TENANCY.md#rotation-status-and-observation-schema-3),
+which binds configured tenant aliases at registration, records no-attempt quota
+rejections and groups observed metrics by tenant. Authentication failures remain
+outside its request journal in fixed gateway counters. A clean empty schema 3
+capture can be complete; schema 1/2 retain their existing nonempty requirement.
+Existing schema 1/2 writers and report shapes are unchanged.
+
 ## Purpose and implemented scope
 
 The dev6 increment makes a request's client-side lifecycle inspectable even when

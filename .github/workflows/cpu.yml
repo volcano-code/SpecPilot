@@ -88,6 +88,11 @@ jobs:
         run: |
           python scripts/validate_service.py \
             --output-dir "$SPECPILOT_CI_ROOT/service"
+      - name: Retain authenticated tenant isolation evidence (CPU fixtures)
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python scripts/validate_tenancy.py \
+            --output-dir "$SPECPILOT_CI_ROOT/tenancy"
       - name: Cloud preparation and blocked-host contracts
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
@@ -144,6 +149,10 @@ jobs:
           The service directory retains actual Uvicorn/HTTP fixture checks for
           bounded admission, deadline expiry, disconnect propagation and cleanup,
           with body-free observation replay. It does not certify engine-side abort.
+          The tenancy directory retains actual authenticated HTTP checks for
+          tenant isolation, bounded capacity, rate limits, per-tenant deadlines,
+          cancellation and key rotation. Ephemeral credentials are deleted outside
+          the artifact tree; retained files are scanned for keys and verifiers.
 
           No SGLang installation, model download, CUDA execution, GPU compatibility,
           real-model throughput measurement, or production-readiness certification is performed.

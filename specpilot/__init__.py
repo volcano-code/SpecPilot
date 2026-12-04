@@ -1,4 +1,4 @@
 """SpecPilot: measured inference experiments with explicit evidence boundaries."""
 
-__version__ = "0.6.0.dev7"
+__version__ = "0.6.0.dev8"
 
