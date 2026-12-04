@@ -6,9 +6,11 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev5**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev6**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
 
-The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Python 3.11 and 3.12 each passed 721 software tests. Real SM120 model execution remains pending.
+The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Its dev5 software baseline passed 721 tests on each of Python 3.11 and 3.12. Real SM120 model execution remains pending.
+
+The dev6 [client runtime observability increment](docs/RUNTIME_OBSERVABILITY.md) adds body-free request/attempt journals to the existing benchmark and modern Target-only smoke. It retains partial-stream failures and queue timeouts, reconstructs client latency and usage coverage from strict event replay, and fails capture acceptance on recording errors or missing terminals. CPU CI runs actual loopback SSE success/failure cases and an interrupted process. GPU validation remains separate, while independent service and observation development continues in the cloud.
 
 | Area | Implemented scope |
 | --- | --- |
@@ -20,6 +22,7 @@ The [accepted cloud baseline](environment/phase1/README.md) resolved 207 package
 | Installed engine qualification | Accepted real 207-package installation, complete locked RECORD audit and version-bound packaged-source comparison; eight native probes passed, one driver-dependent probe pending |
 | Reproducible package layout | Hash-bound isolation of the DLPack/FlashInfer top-level file collision, unchanged original RECORDs, final dependency checks through the target interpreter |
 | Runtime reliability | Live endpoint ownership, resolved configuration checks, complete SSE/usage validation, signal handling, orphan-worker cleanup, retained failure evidence |
+| Client runtime observability | Bounded request/attempt journals, explicit no-attempt queue expiry, partial failure retention, strict replay, client latency distributions and server-reported usage coverage; no engine-phase inference |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
@@ -43,6 +46,7 @@ python -m specpilot compatibility validate \
 python scripts/validate.py --output-dir ci-results/local
 python scripts/validate_cli.py --output-dir ci-results/local
 python scripts/validate_phase1_runtime.py --output-dir ci-results/phase1-runtime-local
+python scripts/validate_observability.py --output-dir ci-results/observability-local
 python scripts/validate_package.py
 ```
 
@@ -67,6 +71,7 @@ The two Phase 1 manifests are candidate identity contracts. The modern adapter c
 - [Dependency locks and source/model byte verification](docs/PHASE1_ENVIRONMENT.md)
 - [Installed engine and CPU native qualification](docs/PHASE1_ENGINE_QUALIFICATION.md)
 - [Accepted installed-engine results and public evidence](environment/phase1/installation/README.md)
+- [Client runtime observations and independent replay](docs/RUNTIME_OBSERVABILITY.md)
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
 - [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)

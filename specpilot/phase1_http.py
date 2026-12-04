@@ -17,6 +17,7 @@ import re
 import socket
 import threading
 import time
+import uuid
 from urllib.parse import urlsplit
 
 from .rounds import strict_json_loads
@@ -30,6 +31,68 @@ MAX_TIMEOUT_S = 3600.0
 
 class Phase1HTTPError(RuntimeError):
     """Sanitized protocol failure; server payloads are deliberately omitted."""
+
+    def __init__(self, message: str, *, outcome: str = "protocol_error"):
+        super().__init__(message)
+        self.outcome = outcome
+
+
+class ObservationRecordingError(RuntimeError):
+    """The client could not retain its observations; capture cannot pass."""
+
+
+class _StreamObservation:
+    """Translate validated protocol facts without retaining server identifiers."""
+
+    def __init__(self, journal, request_id, require_usage):
+        self.journal = journal
+        self.request_id = uuid.uuid4().hex if request_id is None else request_id
+        self.attempt_id = uuid.uuid4().hex
+        self.rule = "content_finish_usage_done" if require_usage else "content_finish_done"
+        self.started = False
+        self.failed = False
+        self.content_index = 0
+
+    def emit(self, kind, **data):
+        try:
+            self.journal.emit(kind, self.request_id,
+                attempt_id=None if kind in {"request_registered", "request_finished"} else self.attempt_id,
+                **data)
+        except Exception:
+            self.failed = True
+            raise ObservationRecordingError("Request observation recording failed") from None
+        except BaseException:
+            # Interrupted recorder writes can leave only a verified prefix.
+            # Do not append a terminal after an uncertain write.
+            self.failed = True
+            raise
+
+    def start(self):
+        self.emit("request_registered", planned_ns=None, completion_rule=self.rule)
+        self.emit("attempt_started", attempt_index=1)
+        self.started = True
+
+    def content(self, fragment):
+        self.content_index += 1
+        self.emit("content_observed", content_index=self.content_index,
+                  content_bytes=len(fragment.encode("utf-8")))
+
+    def end(self, outcome):
+        if self.started and not self.failed:
+            self.emit("attempt_finished", outcome=outcome)
+            self.emit("request_finished", outcome=outcome)
+
+
+def _observation_outcome(exc):
+    if isinstance(exc, KeyboardInterrupt):
+        return "cancelled"
+    if isinstance(exc, (TimeoutError, socket.timeout)):
+        return "timeout"
+    if isinstance(exc, Phase1HTTPError):
+        return exc.outcome
+    if isinstance(exc, UnicodeError):
+        return "protocol_error"
+    return "internal_error"
 
 
 def _endpoint(base_url: str, path: str) -> tuple[str, int]:
@@ -65,7 +128,8 @@ def _timeout(value: float) -> float:
 
 @contextmanager
 def _response(base_url: str, path: str, *, timeout_s: float,
-              payload: dict | None = None, stream: bool = False):
+              payload: dict | None = None, stream: bool = False,
+              observation: _StreamObservation | None = None):
     host, port = _endpoint(base_url, path)
     deadline = time.monotonic() + _timeout(timeout_s)
     if payload is not None and not isinstance(payload, dict):
@@ -81,6 +145,8 @@ def _response(base_url: str, path: str, *, timeout_s: float,
             raise TimeoutError("HTTP total deadline exceeded")
 
     try:
+        if observation is not None:
+            observation.start()
         # Connect has a bounded socket timeout. After connect we retain the
         # socket: HTTPConnection can clear its own reference after headers.
         conn.connect()
@@ -103,9 +169,13 @@ def _response(base_url: str, path: str, *, timeout_s: float,
             headers["Content-Type"] = "application/json"
         conn.request("GET" if body is None else "POST", path, body=body, headers=headers)
         response = conn.getresponse()
+        if type(response.status) is not int or not 100 <= response.status <= 599:
+            raise Phase1HTTPError("HTTP probe returned an invalid status")
+        if observation is not None:
+            observation.emit("response_headers", http_status=response.status)
         check_deadline()
         if response.status != 200:
-            raise Phase1HTTPError(f"HTTP probe returned status {response.status}")
+            raise Phase1HTTPError(f"HTTP probe returned status {response.status}", outcome="http_error")
         encoding = response.getheader("Content-Encoding", "identity").strip().lower()
         if encoding not in ("", "identity"):
             raise Phase1HTTPError("Encoded HTTP bodies are not supported by smoke probes")
@@ -118,7 +188,7 @@ def _response(base_url: str, path: str, *, timeout_s: float,
     except (OSError, http.client.HTTPException) as exc:
         if expired.is_set() or time.monotonic() >= deadline:
             raise TimeoutError("HTTP total deadline exceeded") from exc
-        raise Phase1HTTPError("HTTP transport failed") from exc
+        raise Phase1HTTPError("HTTP transport failed", outcome="network_error") from exc
     finally:
         if watchdog is not None:
             watchdog.cancel()
@@ -137,7 +207,7 @@ def _chunks(response: http.client.HTTPResponse, check_deadline):
         check_deadline()
         if not block:
             if response.length not in (None, 0):
-                raise Phase1HTTPError("HTTP response ended before its declared content length")
+                raise Phase1HTTPError("HTTP response ended before its declared content length", outcome="incomplete_stream")
             break
         total += len(block)
         if total > MAX_RESPONSE_BYTES:
@@ -207,7 +277,7 @@ def _lines(response: http.client.HTTPResponse, check_deadline):
         yield pending[:-1]
         pending = ""
     if pending:
-        raise Phase1HTTPError("SSE response ended with an incomplete line")
+        raise Phase1HTTPError("SSE response ended with an incomplete line", outcome="incomplete_stream")
 
 
 def _events(response: http.client.HTTPResponse, check_deadline):
@@ -238,7 +308,7 @@ def _events(response: http.client.HTTPResponse, check_deadline):
             event_type = value
     # EOF is not a substitute for the terminating blank line of an SSE frame.
     if data_lines or event_type != "message":
-        raise Phase1HTTPError("SSE response ended with an incomplete frame")
+        raise Phase1HTTPError("SSE response ended with an incomplete frame", outcome="incomplete_stream")
 
 
 def _usage(value: object, max_tokens: int) -> dict:
@@ -256,12 +326,15 @@ def _usage(value: object, max_tokens: int) -> dict:
     return selected
 
 
-def stream_chat(base_url: str, *, timeout_s: float, payload: dict) -> dict:
+def stream_chat(base_url: str, *, timeout_s: float, payload: dict,
+                journal=None, request_id: str | None = None) -> dict:
     """Validate a complete single-choice text stream and return sanitized evidence.
 
     A framed [DONE], a normal finish reason and nonempty text are all required.
     This checks a protocol exchange only; callers must independently establish
-    process ownership and model/source identity.
+    process ownership and model/source identity. An optional RequestJournal
+    records client observations only. The caller owns and closes that journal;
+    recording failures propagate and cannot qualify a successful capture.
     """
     if not isinstance(payload, dict) or payload.get("stream") is not True:
         raise ValueError("stream_chat requires stream=True")
@@ -281,25 +354,49 @@ def stream_chat(base_url: str, *, timeout_s: float, payload: dict) -> dict:
     if options.get("continuous_usage_stats", False):
         raise ValueError("Continuous usage summaries are not supported by smoke probes")
     require_usage = options.get("include_usage", False)
+    if journal is None and request_id is not None:
+        raise ValueError("request_id requires an observation journal")
+    observation = None if journal is None else _StreamObservation(journal, request_id, require_usage)
+    try:
+        result = _consume_chat(base_url, timeout_s=timeout_s, payload=payload,
+                               expected_model=expected_model, max_tokens=max_tokens,
+                               require_usage=require_usage, observation=observation)
+    except BaseException as exc:
+        if observation is not None:
+            observation.end(_observation_outcome(exc))
+        raise
+    # A valid DONE frame alone cannot qualify completion: _response performs
+    # its final deadline check and closes the transport before this terminal.
+    if observation is not None:
+        observation.end("completed")
+    return result
+
+
+def _consume_chat(base_url, *, timeout_s, payload, expected_model, max_tokens,
+                  require_usage, observation):
     identifier = None
     finish = None
     content: list[str] = []
     usage = None
     count = 0
+    result = None
     with _response(base_url, "/v1/chat/completions", timeout_s=timeout_s,
-                   payload=payload, stream=True) as (response, check):
+                   payload=payload, stream=True, observation=observation) as (response, check):
         for data in _events(response, check):
             check()
             if data == "[DONE]":
+                if observation is not None:
+                    observation.emit("done_observed")
                 text = "".join(content)
                 if finish is None or not text.strip():
                     raise Phase1HTTPError("Completion ended without finished assistant text")
                 if require_usage and usage is None:
                     raise Phase1HTTPError("Completion ended without the requested usage summary")
-                return {"http_status": response.status, "finish_reason": finish,
+                result = {"http_status": response.status, "finish_reason": finish,
                         "response_text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                         "response_text_length": len(text), "chunk_count": count,
                         "usage": usage, "done_received": True}
+                break
             chunk = _json_object(data)
             if "error" in chunk:
                 raise Phase1HTTPError("Server reported a completion error")
@@ -319,6 +416,8 @@ def stream_chat(base_url: str, *, timeout_s: float, payload: dict) -> dict:
                 if usage is not None:
                     raise Phase1HTTPError("Completion contains duplicate usage summaries")
                 usage = _usage(chunk["usage"], max_tokens)
+                if observation is not None:
+                    observation.emit("usage_observed", completion_tokens=usage["completion_tokens"])
             if not choices:
                 if finish is None or chunk.get("usage") is None:
                     raise Phase1HTTPError("Empty completion choices require final usage")
@@ -338,10 +437,16 @@ def stream_chat(base_url: str, *, timeout_s: float, payload: dict) -> dict:
                 if not isinstance(fragment, str):
                     raise Phase1HTTPError("Completion content is not text")
                 content.append(fragment)
+                if fragment and observation is not None:
+                    observation.content(fragment)
             reason = choice.get("finish_reason")
             if reason is not None:
                 if reason not in ("stop", "length"):
                     raise Phase1HTTPError("Completion finish reason is not successful")
                 finish = reason
+                if observation is not None:
+                    observation.emit("finish_observed", finish_reason=finish)
             count += 1
-    raise Phase1HTTPError("Completion stream ended before [DONE]")
+    if result is None:
+        raise Phase1HTTPError("Completion stream ended before [DONE]", outcome="incomplete_stream")
+    return result

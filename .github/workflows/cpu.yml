@@ -78,6 +78,11 @@ jobs:
         run: |
           python scripts/validate_phase1_runtime.py \
             --output-dir "$SPECPILOT_CI_ROOT/phase1-runtime"
+      - name: Retain request observation replay evidence (CPU fixtures)
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python scripts/validate_observability.py \
+            --output-dir "$SPECPILOT_CI_ROOT/observability"
       - name: Cloud preparation and blocked-host contracts
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
@@ -128,7 +133,10 @@ jobs:
           The phase1-runtime directory includes explicitly labelled CPU fixture
           evidence for successful streaming, identity mismatch, request timeout,
           and forced process cleanup. These are not GPU measurements.
+          The observability directory retains real localhost success, partial-stream
+          failure and client-queue timeout journals with independently checked
+          request counts and replayed client metrics. Its data is explicitly synthetic.
 
           No SGLang installation, model download, CUDA execution, GPU compatibility,
-          throughput measurement, or production-readiness certification is performed.
+          real-model throughput measurement, or production-readiness certification is performed.
           TEXT

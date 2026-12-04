@@ -1,16 +1,21 @@
 """Real localhost protocol fixtures; these tests never execute a model or GPU."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+from pathlib import Path
+import tempfile
 import threading
 import time
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from specpilot.phase1_http import Phase1HTTPError, health, request_json, stream_chat
+from specpilot import phase1_http
+from specpilot.observability import RequestJournal, replay_observations
+from specpilot.phase1_http import ObservationRecordingError, Phase1HTTPError, health, request_json, stream_chat
 
 
 def chunk(content=None, finish=None, **overrides):
@@ -85,11 +90,15 @@ class FixtureHandler(BaseHTTPRequestHandler):
         mode = payload["messages"][0]["content"]
         self.server.last_payload = payload
         try:
-            self.send_response(200)
+            self.send_response(503 if mode == "http_error" else 200)
             self.send_header("Content-Type", "application/json" if mode == "bad_content_type" else "text/event-stream; charset=utf-8")
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
+
+            if mode == "http_error":
+                self._send("secret-fixture-token")
+                return
 
             def event(value, fragment=False):
                 self._send("data: " + json.dumps(value, ensure_ascii=False) + ("\r\r" if mode == "cr_only" else "\n\n"), fragment)
@@ -116,6 +125,16 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 for _ in range(80):
                     self._send(": heartbeat\n\n")
                     time.sleep(0.015)
+                return
+            if mode == "role_heartbeat":
+                role = chunk("")
+                role["choices"][0]["delta"]["role"] = "assistant"
+                event(role)
+                self._send(": heartbeat\n\n")
+                return
+            if mode == "partial_error":
+                event(chunk("private-response-fragment"))
+                self._send('event: error\ndata: {"error":"secret-fixture-token"}\n\n')
                 return
             if mode == "empty":
                 event(chunk(" ", "stop"))
@@ -176,13 +195,141 @@ class Phase1HTTPTests(unittest.TestCase):
         cls.server.server_close()
         cls.thread.join(timeout=2)
 
-    def stream(self, mode, timeout_s=2, stream_options=None):
+    def stream(self, mode, timeout_s=2, stream_options=None, journal=None):
         payload = {
             "model": "fixture-no-gpu", "messages": [{"role": "user", "content": mode}],
             "max_tokens": 8, "stream": True}
         if stream_options is not None:
             payload["stream_options"] = stream_options
-        return stream_chat(self.url, timeout_s=timeout_s, payload=payload)
+        return stream_chat(self.url, timeout_s=timeout_s, payload=payload, journal=journal)
+
+    def journal(self, **kwargs):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        result = RequestJournal(Path(temporary.name) / "observations", run_id="test-http", producer="fixture", **kwargs)
+        self.addCleanup(result.close, completed=False)
+        return result
+
+    def events(self, journal):
+        return [json.loads(line) for line in (journal.output_dir / "events.jsonl").read_text().splitlines()]
+
+    def test_observations_replay_success_with_opaque_ids_and_client_only_scope(self):
+        journal = self.journal()
+        self.stream("usage", stream_options={"include_usage": True}, journal=journal)
+        report = journal.close()
+        self.assertTrue(report["passed"], report)
+        self.assertEqual(report, replay_observations(journal.output_dir))
+        self.assertEqual(report["counts"]["requests_registered"], 1)
+        self.assertEqual(report["counts"]["attempts_started"], 1)
+        request = report["requests"][0]
+        attempt = request["attempts"][0]
+        self.assertEqual(request["outcome"], "completed")
+        self.assertEqual(attempt["completion_tokens"], 2)
+        self.assertEqual(attempt["content_event_count"], 1)
+        self.assertIsNone(request["planned_ns"])
+        self.assertIsNone(request["queued_ns"])
+        self.assertIsNone(request["client_queue_s"])
+        self.assertIsNone(request["planned_first_content_s"])
+        self.assertGreaterEqual(attempt["http_e2e_s"], attempt["http_first_content_s"])
+        records = self.events(journal)
+        self.assertEqual(records[0]["data"]["completion_rule"], "content_finish_usage_done")
+        self.assertRegex(request["request_id"], r"^[a-f0-9]{32}$")
+        self.assertRegex(attempt["attempt_id"], r"^[a-f0-9]{32}$")
+        raw = json.dumps(records)
+        for forbidden in ("chatcmpl-fixture", "fixture-no-gpu", "127.0.0.1", "messages", "OK"):
+            self.assertNotIn(forbidden, raw)
+
+    def test_partial_protocol_failure_retains_content_without_server_text(self):
+        journal = self.journal()
+        with self.assertRaises(Phase1HTTPError):
+            self.stream("partial_error", journal=journal)
+        report = journal.close()
+        self.assertTrue(report["capture_complete"], report)
+        self.assertEqual(report["counts"]["requests_failed"], 1)
+        attempt = report["requests"][0]["attempts"][0]
+        self.assertEqual(attempt["outcome"], "protocol_error")
+        self.assertEqual(attempt["content_event_count"], 1)
+        self.assertIsNotNone(attempt["http_first_content_s"])
+        self.assertFalse(attempt["done_observed"])
+        raw = json.dumps(self.events(journal))
+        self.assertNotIn("secret-fixture-token", raw)
+        self.assertNotIn("private-response-fragment", raw)
+
+    def test_role_only_and_heartbeat_do_not_become_first_content(self):
+        journal = self.journal()
+        with self.assertRaisesRegex(Phase1HTTPError, r"before \[DONE\]"):
+            self.stream("role_heartbeat", journal=journal)
+        report = journal.close()
+        attempt = report["requests"][0]["attempts"][0]
+        self.assertTrue(report["capture_complete"], report)
+        self.assertEqual(attempt["outcome"], "incomplete_stream")
+        self.assertEqual(attempt["content_event_count"], 0)
+        self.assertIsNone(attempt["first_content_ns"])
+        self.assertIsNone(attempt["http_first_content_s"])
+        self.assertIsNone(attempt["final_stream_stall_s"])
+
+    def test_done_before_context_exit_timeout_does_not_emit_completed(self):
+        journal = self.journal()
+        original = phase1_http._response
+
+        @contextmanager
+        def late_timeout(*args, **kwargs):
+            with original(*args, **kwargs) as response:
+                yield response
+                raise TimeoutError("simulated deadline at response-context exit")
+
+        with patch("specpilot.phase1_http._response", late_timeout), self.assertRaises(TimeoutError):
+            self.stream("normal", journal=journal)
+        report = journal.close()
+        attempt = report["requests"][0]["attempts"][0]
+        self.assertTrue(attempt["done_observed"])
+        self.assertEqual(attempt["finish_reason"], "stop")
+        self.assertEqual(attempt["outcome"], "timeout")
+        self.assertEqual(report["counts"]["requests_completed"], 0)
+        self.assertTrue(report["capture_complete"], report)
+
+    def test_missing_requested_usage_keeps_done_and_failed_terminal(self):
+        journal = self.journal()
+        with self.assertRaisesRegex(Phase1HTTPError, "requested usage"):
+            self.stream("normal", stream_options={"include_usage": True}, journal=journal)
+        report = journal.close()
+        attempt = report["requests"][0]["attempts"][0]
+        self.assertTrue(attempt["done_observed"])
+        self.assertEqual(attempt["outcome"], "protocol_error")
+        self.assertIsNone(attempt["completion_tokens"])
+        self.assertTrue(report["capture_complete"], report)
+
+    def test_http_error_headers_are_retained_before_failed_terminal(self):
+        journal = self.journal()
+        with self.assertRaisesRegex(Phase1HTTPError, "503"):
+            self.stream("http_error", journal=journal)
+        report = journal.close()
+        attempt = report["requests"][0]["attempts"][0]
+        self.assertEqual(attempt["http_status"], 503)
+        self.assertEqual(attempt["outcome"], "http_error")
+        self.assertTrue(report["capture_complete"], report)
+        self.assertNotIn("secret-fixture-token", json.dumps(self.events(journal)))
+
+    def test_sink_budget_failure_is_not_hidden_by_transport_or_terminal(self):
+        journal = self.journal(max_events=4)
+        with self.assertRaisesRegex(ObservationRecordingError, "Request observation recording failed"):
+            self.stream("normal", journal=journal)
+        report = journal.close(completed=False)
+        self.assertFalse(report["passed"], report)
+        self.assertFalse(report["capture_complete"])
+        self.assertEqual(report["counts"]["content_events"], 1)
+        self.assertEqual(report["counts"]["attempts_finished"], 0)
+        self.assertEqual(report["counts"]["requests_finished"], 0)
+        self.assertEqual(len(self.events(journal)), 4)
+
+    def test_invalid_payload_does_not_record_an_attempt(self):
+        journal = self.journal()
+        with self.assertRaises(ValueError):
+            stream_chat(self.url, timeout_s=1, payload={"stream": False}, journal=journal)
+        report = journal.close()
+        self.assertEqual(report["counts"]["attempts_started"], 0)
+        self.assertEqual(report["counts"]["requests_registered"], 0)
+        self.assertFalse(report["capture_complete"])
 
     def test_health_empty_and_plain_bodies_are_status_checks(self):
         for raw in (b"", b"OK", b"{}"):

@@ -28,6 +28,38 @@ def _output(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--output", help="Also save the JSON result to this path")
 
 
+def _observation_output(output: str | None, run_dir: str) -> Path | None:
+    """Validate a new report destination without writing to the observation run."""
+    if output is None:
+        return None
+    requested = Path(output).expanduser()
+    destination = requested.resolve()
+    source = Path(run_dir).expanduser().resolve()
+    if destination.is_relative_to(source):
+        raise ValueError("Observation output must be outside the input run directory")
+    # exists() alone does not reject a dangling symlink. Existing hardlinks,
+    # including aliases of journal.json/events.jsonl, are also always rejected.
+    if requested.is_symlink() or requested.exists():
+        raise FileExistsError("Observation output must be a new file")
+    return destination
+
+
+def _emit_observations(value: object, output: str | None, run_dir: str) -> None:
+    encoded = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
+    destination = _observation_output(output, run_dir)
+    if destination is not None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.resolve().is_relative_to(Path(run_dir).expanduser().resolve()):
+            raise ValueError("Observation output must be outside the input run directory")
+        # Exclusive creation also rejects a final-path symlink/hardlink created
+        # after validation; the generic JSON writer intentionally allows updates.
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                             | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(encoded + "\n")
+    print(encoded)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="specpilot",
@@ -221,6 +253,13 @@ def build_parser() -> argparse.ArgumentParser:
     benchmark.add_argument("--label", help="Human-assigned run label, such as target-r1")
     benchmark.add_argument("--engine-config", help="Record the intended launch config; does not attest server state")
 
+    observe = commands.add_parser("observe", help="Replay bounded client observations without changing their input files")
+    observe_commands = observe.add_subparsers(dest="observe_command", required=True)
+    replay = observe_commands.add_parser("replay", help="Verify a request journal and recompute client-side JSON metrics")
+    replay.add_argument("--run-dir", required=True, help="Observation directory containing journal.json and events.jsonl")
+    replay.add_argument("--timeout", type=float, default=60.0, help="Finite replay time budget in seconds")
+    replay.add_argument("--output", help="Optional new JSON file outside the input observation directory")
+
     report = commands.add_parser("report", help="Recompute metrics and write a self-contained HTML report")
     report.add_argument("--run-dir", required=True)
     report.add_argument("--output", required=True)
@@ -333,6 +372,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.command == "observe":
+        from .observability import replay_observations
+        _observation_output(args.output, args.run_dir)
+        result = replay_observations(args.run_dir, timeout_s=args.timeout)
+        _emit_observations(result, args.output, args.run_dir)
+        return 0 if result.get("passed") is True and result.get("capture_complete") is True else 1
+
     if args.command == "compatibility":
         from .compatibility import evaluate_compatibility, inspect_runtime, load_compatibility_manifest
         if args.output and Path(args.output).resolve() == Path(args.manifest).resolve():

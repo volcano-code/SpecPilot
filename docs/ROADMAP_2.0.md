@@ -4,6 +4,12 @@
 **Development model:** cloud-first software engineering; real GPU validation on RTX 5090 D or a trusted GPU runner.  
 **Target duration:** 8–10 weeks, gated by evidence rather than calendar dates.
 
+Independent software development continues on hosted CPU runners while the M1
+hardware gates remain pending. The current sequence is client/runtime observation,
+service admission and deadlines, then deployment and experiment integration.
+Hardware-dependent behavior receives separate validation on the intended device;
+the pending GPU gate does not stop the independent cloud implementation work.
+
 ## Product outcome
 
 A deployable OpenAI-compatible inference service that:
@@ -52,6 +58,9 @@ Do not describe upstream functionality as original SpecPilot work.
 - Gate: resolver passes, snapshot and model assets verified, target-only and MTP smoke pass on SM120 with logs and memory evidence.
 
 ### M2 — Runtime observability (Week 2)
+
+- Implemented in dev6: [client HTTP observation and replay](RUNTIME_OBSERVABILITY.md), shared by the modern smoke and existing benchmark. Opaque local request/attempt IDs, bounded body-free event journals, partial-stream failure retention, explicit no-attempt queue expiry, strict read-only replay, latency distributions and usage coverage are covered by actual CPU HTTP and process fixtures.
+- This first increment does not claim engine request/round linkage, engine queue/prefill/decode/speculative timing or GPU token accounting. Those require explicit engine hooks and hardware evidence. The independent cloud work next targets service admission, deadlines and cancellation across the service boundary.
 - Define request/round/attempt IDs and schema version.
 - Separate queue, prefill, decode, draft, verify, draft-extend and end-to-end latency.
 - Attribute accepted versus committed tokens correctly, including EOS/stop.

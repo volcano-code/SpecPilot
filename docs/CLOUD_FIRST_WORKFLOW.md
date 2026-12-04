@@ -3,6 +3,11 @@
 ## Source of truth
 GitHub is canonical. Local `/data/SpecPilot_Development/SpecPilot` is a hardware-validation checkout. The recovered source snapshot is documented in [SOURCE_PROVENANCE.md](SOURCE_PROVENANCE.md); it does not contain the user's original Git objects. Keep that local history intact when preparing a cloud-branch checkout.
 
+Pending GPU checks do not block independent cloud implementation. Client
+observations, service admission, deadlines, cancellation, deployment and experiment
+integration can be implemented and tested with CPU HTTP/process fixtures. Their
+GPU-dependent integration and performance claims still require the hardware gate.
+
 ## Runner allocation
 | Work | Environment |
 |---|---|
@@ -43,6 +48,7 @@ GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner
 - Large model snapshots use immutable revisions and hashes.
 - CPU fixtures are never called GPU measurements.
 - Hosted CI retains modern Target-only fixture reports for success, identity mismatch, request timeout and forced cleanup under `phase1-runtime/`; the summary records artifact hashes and explicit fixture labels.
+- The client observation gate retains real loopback success, partial-stream failure and queue-expiry journals plus independently replayed reports under `observability/`. These are labelled software fixtures with no GPU/model execution claim. New observation journals contain no prompt, response body, server response ID or credential; the legacy benchmark content log retains its separately documented redacted response text.
 - GPU reports record GPU, driver, CUDA, engine commit, model revision, quantization, backend, graph settings, memory and workload trace hash.
 
 ## Development loop

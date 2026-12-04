@@ -261,7 +261,9 @@ class HTTPBenchmarkTests(unittest.TestCase):
     def test_api_key_and_error_response_body_not_saved(self):
         api_key = "test-fixture-secret-92a632"
         self.run_modes(["http_error", "stream_error"], api_key=api_key)
-        for path in (self.root / "run").iterdir():
+        for path in (self.root / "run").rglob("*"):
+            if not path.is_file():
+                continue
             text = path.read_text()
             self.assertNotIn(api_key, text)
             self.assertNotIn("private body", text)

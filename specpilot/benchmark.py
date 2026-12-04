@@ -23,6 +23,7 @@ from urllib.parse import urlsplit, urlunsplit
 import uuid
 
 from .trace import load_trace
+from .observability import ObservationError, RequestJournal
 
 
 class StreamProtocolError(Exception):
@@ -116,6 +117,7 @@ def _iter_sse(response: http.client.HTTPResponse, remaining: Callable[[], None])
     while True:
         remaining()
         block = response.read1(65536)
+        remaining()
         at_eof = not block
         text_buffer += decoder.decode(block, final=at_eof)
         if len(text_buffer) > max_event_chars:
@@ -146,6 +148,8 @@ def _measure_request(
     row: dict, queued_s: float, origin: float,
     endpoint: tuple[str, str, int | None, str, str], model: str,
     timeout_s: float, api_key: str | None, emit: Callable[[dict], None],
+    *, journal: RequestJournal | None = None,
+    observation_request_id: str | None = None,
 ) -> dict:
     planned_s = row["arrival_s"]
     result = {
@@ -168,13 +172,36 @@ def _measure_request(
     response: http.client.HTTPResponse | None = None
     transport_socket: socket.socket | None = None
     last_content_s: float | None = None
+    attempt_id: str | None = None
+    watchdog: threading.Timer | None = None
+    expired = threading.Event()
+    interrupted = False
+    observation_failed = False
+
+    def now_ns() -> int:
+        return journal.now_ns() if journal is not None else max(0, int((time.monotonic() - origin) * 1_000_000_000))
+
+    def observe(kind: str, *, observed_ns: int | None = None, **data) -> None:
+        nonlocal observation_failed
+        if journal is None:
+            return
+        try:
+            journal.emit(kind, observation_request_id, attempt_id=attempt_id,
+                         observed_ns=observed_ns, **data)
+        except Exception as exc:
+            observation_failed = True
+            raise ObservationError("HTTP observation recording failed") from exc
+
+    if journal is not None:
+        result["observation_request_id"] = observation_request_id
+        result["observation_attempt_id"] = None
 
     def check_remaining() -> None:
         remaining_s = deadline - time.monotonic()
-        if remaining_s <= 0:
+        if expired.is_set() or remaining_s <= 0:
             raise TimeoutError
         current_socket = transport_socket or (connection.sock if connection is not None else None)
-        if current_socket is not None:
+        if current_socket is not None and current_socket.fileno() >= 0:
             current_socket.settimeout(remaining_s)
 
     try:
@@ -190,19 +217,41 @@ def _measure_request(
             "temperature": row["temperature"], "n": 1, "stream": True,
             "stream_options": {"include_usage": True},
         }, ensure_ascii=False, allow_nan=False).encode("utf-8")
-        headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream", "Connection": "close"}
         if api_key:
             headers["Authorization"] = "Bearer " + api_key
-        result["send_s"] = time.monotonic() - origin
+        started_ns = now_ns()
+        result["send_s"] = started_ns / 1_000_000_000
         result["client_queue_s"] = max(0.0, result["send_s"] - queued_s)
         result["client_lag_s"] = max(0.0, result["send_s"] - planned_s)
+        if journal is not None:
+            attempt_id = str(uuid.uuid4())
+            result["observation_attempt_id"] = attempt_id
+            observe("attempt_started", observed_ns=started_ns, attempt_index=1)
         # HTTP start includes connection establishment. No redirects are followed,
         # preventing credentials from being forwarded to a different endpoint.
-        connection.request("POST", path, body=body, headers=headers)
+        connection.connect()
         transport_socket = connection.sock
         check_remaining()
+
+        def expire() -> None:
+            expired.set()
+            try:
+                transport_socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        # Socket timeouts alone restart for each header read. Keep the original
+        # planned-arrival deadline even when a peer trickles headers or content.
+        watchdog = threading.Timer(max(0, deadline - time.monotonic()), expire)
+        watchdog.daemon = True
+        watchdog.start()
+        connection.request("POST", path, body=body, headers=headers)
+        check_remaining()
         response = connection.getresponse()
+        check_remaining()
         result["http_status"] = response.status
+        observe("response_headers", http_status=response.status)
         if response.status < 200 or response.status >= 300:
             result["status"], result["error"] = "http_error", "non_success_http_status"
             return result
@@ -210,10 +259,14 @@ def _measure_request(
         if content_type != "text/event-stream":
             raise StreamProtocolError("expected_text_event_stream")
         for event_type, data in _iter_sse(response, check_remaining):
+            # A single read can contain several frames. The socket watchdog
+            # cannot stop processing bytes already buffered by the parser.
+            check_remaining()
             if event_type in {"ping", "heartbeat"}:
                 continue
             if data.strip() == "[DONE]":
                 result["done_received"] = True
+                observe("done_observed")
                 break
             try:
                 item = json.loads(data, parse_constant=lambda _: (_ for _ in ()).throw(ValueError()))
@@ -232,6 +285,7 @@ def _measure_request(
                 else:
                     result["completion_tokens"] = None
                     result["token_count_source"] = None
+                observe("usage_observed", completion_tokens=result["completion_tokens"])
             choices = item.get("choices", [])
             if not isinstance(choices, list):
                 raise StreamProtocolError("invalid_choices")
@@ -244,7 +298,10 @@ def _measure_request(
                 if text is not None and not isinstance(text, str):
                     raise StreamProtocolError("invalid_content")
                 if text:
-                    observed_s = time.monotonic() - origin
+                    if result["finish_reason"] is not None:
+                        raise StreamProtocolError("content_after_finish")
+                    observed_ns = now_ns()
+                    observed_s = observed_ns / 1_000_000_000
                     if result["first_content_s"] is None:
                         result["first_content_s"] = observed_s
                         result["ttft_s"] = observed_s - planned_s
@@ -254,21 +311,38 @@ def _measure_request(
                         result["max_content_gap_s"] = max(result["max_content_gap_s"] or 0.0, gap)
                     last_content_s = observed_s
                     result["content_event_count"] += 1
+                    observe("content_observed", observed_ns=observed_ns,
+                            content_index=result["content_event_count"],
+                            content_bytes=len(text.encode("utf-8")))
                     safe_text = _redact(text, api_key)
-                    emit({
-                        "schema_version": 1, "request_id": row["request_id"],
-                        "event_index": result["content_event_count"] - 1,
-                        "observed_s": observed_s, "since_planned_s": observed_s - planned_s,
-                        "since_http_start_s": observed_s - result["send_s"],
-                        "text": safe_text, "content_redacted": safe_text != text,
-                        "token_count": None, "measurement_source": "http",
-                        "workload_source": _redact(row["metadata"].get("source", "unspecified"), api_key),
-                    })
+                    try:
+                        emit({
+                            "schema_version": 1, "request_id": row["request_id"],
+                            "event_index": result["content_event_count"] - 1,
+                            "observed_s": observed_s, "since_planned_s": observed_s - planned_s,
+                            "since_http_start_s": observed_s - result["send_s"],
+                            "text": safe_text, "content_redacted": safe_text != text,
+                            "token_count": None, "measurement_source": "http",
+                            "workload_source": _redact(row["metadata"].get("source", "unspecified"), api_key),
+                        })
+                    except (KeyboardInterrupt, SystemExit):
+                        observation_failed = True
+                        raise
+                    except Exception:
+                        # A local write/flush failure is not an HTTP failure.
+                        # Do not emit a normal terminal after uncertain storage.
+                        observation_failed = True
+                        raise ObservationError("Benchmark content persistence failed") from None
                 finish = choice.get("finish_reason")
                 if finish is not None:
                     if not isinstance(finish, str) or not finish:
                         raise StreamProtocolError("invalid_finish_reason")
+                    if result["finish_reason"] is not None:
+                        raise StreamProtocolError("duplicate_finish_reason")
                     result["finish_reason"] = _redact(finish[:128], api_key)
+                    observe("finish_observed", finish_reason=finish if finish in {
+                        "stop", "length", "tool_calls", "content_filter"} else "other")
+        check_remaining()
         result["complete"] = result["done_received"] and result["finish_reason"] is not None
         result["status"] = "complete" if result["complete"] else "incomplete_stream"
         if not result["complete"]:
@@ -280,22 +354,48 @@ def _measure_request(
     except UnicodeError:
         result["status"], result["error"] = "protocol_error", "invalid_utf8"
     except (OSError, http.client.HTTPException):
-        result["status"], result["error"] = "network_error", "http_transport_failed"
+        if expired.is_set() or time.monotonic() >= deadline:
+            result["status"], result["error"] = "timeout", "request_deadline_exceeded"
+        else:
+            result["status"], result["error"] = "network_error", "http_transport_failed"
+    except ObservationError:
+        observation_failed = True
+        raise
+    except (KeyboardInterrupt, SystemExit):
+        interrupted = True
+        raise
     except Exception:
         # Do not persist exception strings: servers/proxies can echo credentials.
         result["status"], result["error"] = "internal_error", "request_processing_failed"
     finally:
-        result["end_s"] = time.monotonic() - origin
+        ended_ns = now_ns()
+        result["end_s"] = ended_ns / 1_000_000_000
         result["e2e_s"] = max(0.0, result["end_s"] - planned_s)
         if result["send_s"] is not None:
             result["server_e2e_s"] = max(0.0, result["end_s"] - result["send_s"])
         if last_content_s is not None:
             result["final_stall_s"] = max(0.0, result["end_s"] - last_content_s)
             result["max_stream_silence_s"] = max(result["max_content_gap_s"] or 0.0, result["final_stall_s"])
-        if response is not None:
-            response.close()
-        if connection is not None:
-            connection.close()
+        try:
+            if watchdog is not None:
+                watchdog.cancel()
+            if response is not None:
+                response.close()
+        finally:
+            if connection is not None:
+                connection.close()
+            if watchdog is not None:
+                watchdog.join(timeout=0.1)
+        if journal is not None and not observation_failed:
+            outcome = "cancelled" if interrupted else (
+                "completed" if result["status"] == "complete" else result["status"])
+            if attempt_id is not None:
+                observe("attempt_finished", observed_ns=ended_ns, outcome=outcome)
+            elif outcome not in {"client_queue_timeout", "cancelled"}:
+                outcome = "not_started"
+            # A request terminal belongs to the logical request, not an attempt.
+            journal.emit("request_finished", observation_request_id,
+                         observed_ns=ended_ns, outcome=outcome)
     return result
 
 
@@ -309,7 +409,11 @@ def run_benchmark(
     ``timeout_s`` starts at planned arrival, including client concurrency queue.
     ``server_ttft_s`` is client-observed HTTP-start-to-first-content time, not a
     GPU or server-internal measurement. A complete stream needs finish + [DONE].
-    Existing measurement files are never overwritten.
+    A separate, body-free lifecycle journal is always recorded. Its overhead is
+    included in client timings and recorded separately; no GPU timing is inferred.
+    Existing measurement files are never overwritten. After connect, a socket
+    watchdog enforces the same absolute deadline for headers and stream reads;
+    blocking operating-system DNS resolution is not an independently killed task.
     """
     rows = load_trace(trace_path)
     endpoint = _endpoint(base_url)
@@ -325,10 +429,13 @@ def run_benchmark(
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     files = [destination / name for name in ("metadata.json", "requests.jsonl", "content_events.jsonl", "summary.json")]
-    if any(path.exists() for path in files):
+    observation_dir = destination / "observations"
+    observation_report_path = destination / "observations.json"
+    if any(path.exists() or path.is_symlink() for path in [*files, observation_dir, observation_report_path]):
         raise FileExistsError("Measurement files already exist; choose a new output directory")
+    run_id = str(uuid.uuid4())
     metadata = _redact({
-        "schema_version": 1, "run_id": str(uuid.uuid4()), "status": "running",
+        "schema_version": 1, "run_id": run_id, "status": "running",
         "started_at": datetime.now(timezone.utc).isoformat(),
         "measurement_source": "http", "gpu_verified": False,
         "hardware_claim": "unverified", "endpoint": endpoint[4], "model": model,
@@ -346,44 +453,91 @@ def run_benchmark(
         "gap_definition": "observed content event gaps and final stall; no invented per-token timestamps",
         "log_flush_policy": "Each content event and completed request is flushed; no fsync durability guarantee.",
     }, api_key)
+    # This identity is generated locally and never derived from a credential.
+    metadata["run_id"] = run_id
+    metadata["observations"] = {
+        "schema_version": 1, "run_id": run_id, "directory": "observations",
+        "report": "observations.json", "measurement_source": "client_http",
+        "body_recorded": False, "capture_complete": False,
+        "legacy_content_log_still_contains_redacted_response_text": True,
+        "request_link": "requests.jsonl observation_request_id; not an engine request identity",
+        "clock_origin": "before recording the complete request plan; producer overhead included",
+    }
     files[0].write_text(json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     lock = threading.Lock()
-    origin = time.monotonic()
-    with files[1].open("x", encoding="utf-8") as request_log, files[2].open("x", encoding="utf-8") as event_log:
-        def emit(event: dict) -> None:
-            with lock:
-                event_log.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
-                # A stalled stream may never produce an outcome. Make each
-                # observed event visible before waiting for its next network read.
-                event_log.flush()
+    origin_ns = time.monotonic_ns()
+    origin = origin_ns / 1_000_000_000
+    try:
+        journal = RequestJournal(observation_dir, run_id=run_id, producer="benchmark", origin_ns=origin_ns)
+    except BaseException:
+        metadata["status"] = "failed"
+        metadata["error"] = "observation_initialization_failed"
+        files[0].write_text(json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        raise
+    recording_finished = False
+    observation_report = None
+    try:
+        request_ids = {row["request_id"]: str(uuid.uuid5(uuid.UUID(run_id), row["request_id"])) for row in rows}
+        # Record every offered identity before dispatch. An interrupted run must
+        # expose unsent requests rather than silently remove them from coverage.
+        for row in rows:
+            journal.emit("request_registered", request_ids[row["request_id"]],
+                         planned_ns=round(row["arrival_s"] * 1_000_000_000), completion_rule="finish_done")
+        with files[1].open("x", encoding="utf-8") as request_log, files[2].open("x", encoding="utf-8") as event_log:
+            def emit(event: dict) -> None:
+                with lock:
+                    event_log.write(json.dumps(event, ensure_ascii=False, allow_nan=False) + "\n")
+                    # A stalled stream may never produce an outcome. Make each
+                    # observed event visible before waiting for its next read.
+                    event_log.flush()
 
-        def measure_and_persist(row: dict, queued_s: float) -> dict:
-            outcome = _measure_request(row, queued_s, origin, endpoint, model,
-                                       timeout_s, api_key, emit)
-            with lock:
-                request_log.write(json.dumps(outcome, ensure_ascii=False, allow_nan=False) + "\n")
-                request_log.flush()
-            return outcome
+            def measure_and_persist(row: dict, queued_s: float) -> dict:
+                outcome = _measure_request(row, queued_s, origin, endpoint, model,
+                                           timeout_s, api_key, emit, journal=journal,
+                                           observation_request_id=request_ids[row["request_id"]])
+                with lock:
+                    request_log.write(json.dumps(outcome, ensure_ascii=False, allow_nan=False) + "\n")
+                    request_log.flush()
+                return outcome
 
-        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="specpilot-http") as executor:
-            futures = []
-            for row in rows:
-                target = origin + row["arrival_s"]
-                while (delay := target - time.monotonic()) > 0:
-                    time.sleep(min(delay, 0.25))
-                queued_s = time.monotonic() - origin
-                # Persist inside the task so outcomes appear while the arrival
-                # loop is still scheduling and write errors reach future.result().
-                future = executor.submit(measure_and_persist, row, queued_s)
-                futures.append(future)
-            for future in as_completed(futures):
-                future.result()
-        event_log.flush()
-    metadata["duration_s"] = time.monotonic() - origin
-    metadata["completed_at"] = datetime.now(timezone.utc).isoformat()
-    metadata["status"] = "finished"
-    files[0].write_text(json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+            with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="specpilot-http") as executor:
+                futures = []
+                for row in rows:
+                    target = origin + row["arrival_s"]
+                    while (delay := target - time.monotonic()) > 0:
+                        time.sleep(min(delay, 0.25))
+                    queued_ns = journal.now_ns()
+                    journal.emit("request_queued", request_ids[row["request_id"]], observed_ns=queued_ns)
+                    # Persist inside the task so outcomes appear while arrivals
+                    # are still scheduled; write errors reach future.result().
+                    future = executor.submit(measure_and_persist, row, queued_ns / 1_000_000_000)
+                    futures.append(future)
+                for future in as_completed(futures):
+                    future.result()
+            event_log.flush()
+        recording_finished = True
+    finally:
+        metadata["duration_s"] = time.monotonic() - origin
+        metadata["completed_at"] = datetime.now(timezone.utc).isoformat()
+        close_error = None
+        try:
+            observation_report = journal.close(completed=recording_finished)
+            with observation_report_path.open("x", encoding="utf-8") as stream:
+                stream.write(json.dumps(observation_report, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+            metadata["observations"].update(
+                passed=observation_report["passed"], capture_complete=observation_report["capture_complete"],
+                counts=observation_report["counts"])
+        except Exception as exc:
+            close_error = exc
+            metadata["observations"].update(passed=False, capture_complete=False,
+                                            error="observation_close_failed")
+        accepted = recording_finished and close_error is None and bool(observation_report["passed"])
+        metadata["status"] = "finished" if accepted else "failed"
+        files[0].write_text(json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        if recording_finished and not accepted:
+            raise ObservationError("Benchmark observation capture did not close completely") from close_error
     from .reporting import build_report
     report = build_report(destination)
+    report["observations"] = metadata["observations"]
     files[3].write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     return report

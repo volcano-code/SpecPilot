@@ -5,11 +5,14 @@ import os
 from pathlib import Path
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
+from specpilot.observability import RequestJournal, replay_observations
 from specpilot.phase1_runtime import (
     _interrupts, _runtime_environment, build_target_command, preflight_target, run_target_server,
 )
@@ -46,6 +49,150 @@ class Phase1RuntimeTests(unittest.TestCase):
         path = self.root / "manifest.json"
         path.write_text(json.dumps(value))
         return str(path)
+
+    def observation_fixture(self, mode="normal"):
+        self.output = self.root / "run"
+        self.pid_file = self.root / "fixture.pid"
+        self.request_file = self.root / "request.json"
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            self.port = listener.getsockname()[1]
+
+        def cleanup():
+            if self.pid_file.exists():
+                pid = int(self.pid_file.read_text())
+                try:
+                    if os.getsid(pid) == pid:
+                        os.killpg(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+        self.addCleanup(cleanup)
+        return [sys.executable, str(ROOT / "tests/fixtures/phase1_server.py"),
+                "--port", str(self.port), "--model-path", str(self.model), "--mode", mode,
+                "--pid-file", str(self.pid_file), "--request-file", str(self.request_file),
+                "--evidence-path", str(self.output / "run.json")]
+
+    def assert_observation_fixture_stopped(self):
+        if self.pid_file.exists():
+            stat = Path("/proc") / self.pid_file.read_text().strip() / "stat"
+            if stat.exists():
+                self.assertIn(stat.read_text().rsplit(")", 1)[1].split()[0], {"Z", "X"})
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(("127.0.0.1", self.port))
+
+    def run_observation_fixture(self, mode="normal"):
+        command = self.observation_fixture(mode)
+        with patch("specpilot.phase1_runtime._preflight_profile", return_value={"ready": True}), \
+             patch("specpilot.phase1_runtime._build_command", return_value=command):
+            result = run_target_server(str(MANIFEST), str(self.model), str(self.output),
+                port=self.port, startup_timeout_s=2, request_timeout_s=0.5, shutdown_timeout_s=0.3)
+        self.assertEqual(result, json.loads((self.output / "run.json").read_text()))
+        self.assert_observation_fixture_stopped()
+        return result
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "owned process checks require Linux")
+    def test_smoke_records_one_generation_and_excludes_readiness_polls(self):
+        result = self.run_observation_fixture()
+        self.assertTrue(result["passed"], result)
+        self.assertTrue(result["observation_capture_verified"])
+        observed = result["observations"]
+        self.assertEqual(observed, replay_observations(self.output / "observations"))
+        self.assertEqual(observed["run_id"], result["run_id"])
+        self.assertEqual(observed["producer"], "phase1_smoke")
+        self.assertEqual(observed["counts"]["requests_registered"], 1)
+        self.assertEqual(observed["counts"]["attempts_started"], 1)
+        self.assertEqual(observed["counts"]["requests_completed"], 1)
+        for flag in ("gpu_execution_verified", "engine_phase_timings_available", "round_linkage_available",
+                     "eligible_for_training", "performance_claims_allowed"):
+            self.assertIs(observed[flag], False)
+        self.assertEqual(result["observation_artifacts"], {
+            "journal": "observations/journal.json", "events": "observations/events.jsonl"})
+        raw = (self.output / "observations/events.jsonl").read_text()
+        for forbidden in ("Reply with", "must-not-appear-in-run-evidence", "chatcmpl-fixture", str(self.model), "127.0.0.1"):
+            self.assertNotIn(forbidden, raw)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "owned process checks require Linux")
+    def test_incomplete_stream_keeps_partial_observations_and_clean_shutdown(self):
+        result = self.run_observation_fixture("truncated-sse")
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["http_smoke_verified"])
+        self.assertTrue(result["shutdown"]["clean"])
+        self.assertTrue(result["observation_capture_verified"])
+        observed = result["observations"]
+        self.assertEqual(observed["requests"][0]["outcome"], "incomplete_stream")
+        self.assertEqual(observed["counts"]["content_events"], 1)
+        self.assertEqual(observed["counts"]["requests_completed"], 0)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "owned process checks require Linux")
+    def test_failed_recording_cannot_pass_and_still_stops_owned_server(self):
+        def limited_journal(*args, **kwargs):
+            return RequestJournal(*args, max_events=4, **kwargs)
+
+        with patch("specpilot.phase1_runtime.RequestJournal", side_effect=limited_journal):
+            result = self.run_observation_fixture()
+        self.assertEqual(result["error_type"], "ObservationRecordingError")
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["observation_capture_verified"])
+        self.assertTrue(result["shutdown"]["clean"])
+        observed = result["observations"]
+        self.assertEqual(observed["counts"]["content_events"], 1)
+        self.assertEqual(observed["counts"]["attempts_finished"], 0)
+        self.assertFalse(observed["capture_complete"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "owned process checks require Linux")
+    def test_sigterm_in_actual_stream_records_cancelled_and_stops_server(self):
+        command = self.observation_fixture("request-timeout") + ["--adapter-run", "--output-dir", str(self.output)]
+        driver = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                                  start_new_session=True)
+        try:
+            events = self.output / "observations/events.jsonl"
+            deadline = time.monotonic() + 4
+            reached_stream = False
+            while driver.poll() is None and time.monotonic() < deadline:
+                if events.exists():
+                    try:
+                        records = [json.loads(line) for line in events.read_text().splitlines()]
+                        reached_stream = any(item["kind"] == "response_headers" for item in records)
+                    except json.JSONDecodeError:
+                        pass
+                    if reached_stream:
+                        break
+                time.sleep(0.02)
+            self.assertTrue(reached_stream, "isolated adapter did not observe streaming headers")
+            driver.send_signal(signal.SIGTERM)
+            _, stderr = driver.communicate(timeout=4)
+            self.assertEqual(driver.returncode, 143, stderr.decode())
+            result = json.loads((self.output / "run.json").read_text())
+            self.assertEqual(result["status"], "interrupted")
+            self.assertFalse(result["passed"])
+            self.assertTrue(result["shutdown"]["clean"])
+            self.assertTrue(result["observation_capture_verified"])
+            observed = result["observations"]
+            self.assertEqual(observed["requests"][0]["outcome"], "cancelled")
+            self.assertEqual(observed["counts"]["requests_finished"], 1)
+            self.assertEqual(observed["counts"]["attempts_finished"], 1)
+            self.assertEqual(observed["counts"]["content_events"], 0)
+            self.assertEqual(observed, replay_observations(events.parent))
+            self.assert_observation_fixture_stopped()
+        finally:
+            if driver.poll() is None:
+                driver.kill()
+            driver.communicate(timeout=2)
+
+    def test_blocked_preflight_closes_empty_journal_without_fabricated_request(self):
+        output = self.root / "run"
+        with patch("specpilot.phase1_runtime._preflight_profile", return_value={"ready": False}):
+            result = run_target_server(str(MANIFEST), str(self.model), str(output))
+        self.assertEqual(result["status"], "blocked")
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["observation_capture_verified"])
+        observed = result["observations"]
+        self.assertEqual(observed["counts"]["requests_registered"], 0)
+        self.assertEqual(observed["counts"]["attempts_started"], 0)
+        self.assertEqual(observed["capture_status"], "closed")
+        self.assertFalse(observed["capture_complete"])
 
     def test_builds_bound_single_request_argv_with_explicit_dtypes_and_graphs(self):
         argv = build_target_command(str(MANIFEST), str(self.model), port=31001)

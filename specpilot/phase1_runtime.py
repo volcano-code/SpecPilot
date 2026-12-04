@@ -18,12 +18,14 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 
 from .cloud_process import assert_listener_owned
 from .compatibility import load_compatibility_manifest, manifest_sha256
 from .io import write_json
+from .observability import RequestJournal
 from .phase1_assets import check_local_model
-from .phase1_http import health, request_json, stream_chat
+from .phase1_http import ObservationRecordingError, health, request_json, stream_chat
 from .phase1_process import process_support, start_owned_process, stop_owned_process
 
 
@@ -342,6 +344,7 @@ def run_target_server(manifest_path: str, model_path: str, output_dir: str, *,
     target.mkdir(parents=True, exist_ok=False, mode=0o700)
     report = {
         "schema_version": 2, "adapter": "phase1-target-only", "scope": "owned_local_http_smoke",
+        "run_id": uuid.uuid4().hex,
         "status": "running", "stage": "preflight", "passed": False,
         "started_at_utc": _now(), "finished_at_utc": None,
         "model_path": str(model), "preflight": None, "shutdown": None,
@@ -350,10 +353,15 @@ def run_target_server(manifest_path: str, model_path: str, output_dir: str, *,
         "model_bytes_verified": False, "model_execution_verified": False,
         "gpu_execution_verified": False, "dependency_lock_verified": False,
         "performance_claims_allowed": False,
+        "observations": None, "observation_capture_verified": False,
+        "observation_artifacts": {"journal": "observations/journal.json",
+                                  "events": "observations/events.jsonl"},
     }
     write_json(target / "run.json", report)
     process = None
     failure = None
+    journal = None
+    recording_failed = False
 
     def checkpoint(stage: str) -> None:
         report["stage"] = stage
@@ -361,6 +369,8 @@ def run_target_server(manifest_path: str, model_path: str, output_dir: str, *,
 
     with _interrupts() as interrupts:
         try:
+            journal = RequestJournal(target / "observations", run_id=report["run_id"],
+                                     producer="phase1_smoke")
             profile = _target_profile(str(manifest))
             report.update(profile_id=profile["profile_id"], manifest_sha256=manifest_sha256(profile))
             write_json(target / "profile.json", profile)
@@ -396,7 +406,7 @@ def run_target_server(manifest_path: str, model_path: str, output_dir: str, *,
                 checkpoint("inference")
                 assert_listener_owned(process, port)
                 request_deadline = time.monotonic() + request_timeout_s
-                report["inference"] = stream_chat(base_url, timeout_s=_remaining(request_deadline), payload={
+                report["inference"] = stream_chat(base_url, timeout_s=_remaining(request_deadline), journal=journal, payload={
                     "model": SERVED_MODEL, "messages": [{"role": "user", "content": "Reply with the single word OK."}],
                     "temperature": 0, "max_tokens": 8, "stream": True,
                     "stream_options": {"include_usage": True},
@@ -416,6 +426,7 @@ def run_target_server(manifest_path: str, model_path: str, output_dir: str, *,
                           exit_code=128 + getattr(exc, "signum", signal.SIGINT))
         except Exception as exc:
             failure = "failed"
+            recording_failed = isinstance(exc, ObservationRecordingError)
             report.update(status="failed", error_type=type(exc).__name__)
             if isinstance(exc, (ValueError, RuntimeError, TimeoutError)):
                 report["error_message"] = str(exc)[:300]
@@ -427,6 +438,21 @@ def run_target_server(manifest_path: str, model_path: str, output_dir: str, *,
                 except BaseException as exc:
                     report["cleanup_error_type"] = type(exc).__name__
                     failure = "failed"
+            if journal is not None:
+                try:
+                    observed = journal.close(completed=not recording_failed)
+                    report["observations"] = observed
+                    counts = observed.get("counts", {})
+                    report["observation_capture_verified"] = (
+                        observed.get("passed") is True
+                        and observed.get("capture_complete") is True
+                        and counts.get("requests_registered") == 1
+                        and counts.get("requests_finished") == 1
+                        and counts.get("attempts_started") == 1
+                        and counts.get("attempts_finished") == 1)
+                except BaseException as exc:
+                    report["observation_error_type"] = type(exc).__name__
+                    failure = "failed"
             if interrupts["signal"] is not None and failure != "failed":
                 failure = "interrupted"
                 report.update(status="interrupted", interrupted_signal=interrupts["signal"],
@@ -434,6 +460,7 @@ def run_target_server(manifest_path: str, model_path: str, output_dir: str, *,
             report["engine_exit_code"] = process.returncode if process is not None else None
             shutdown = report.get("shutdown") or {}
             report["passed"] = (failure is None and report["http_smoke_verified"] is True
+                and report["observation_capture_verified"] is True
                 and shutdown.get("clean") is True and shutdown.get("forced") is False
                 and report["engine_exit_code"] in (0, -signal.SIGTERM))
             if report["status"] != "blocked":

@@ -87,6 +87,7 @@ def main() -> int:
                 ["-m", "specpilot", "phase1", "install", "--help"],
                 ["-m", "specpilot", "phase1", "audit-install", "--help"],
                 ["-m", "specpilot", "phase1", "native-probe", "--help"],
+                ["-m", "specpilot", "observe", "replay", "--help"],
                 ["-m", "specpilot", "memory", "--batch", "1", "--input-tokens", "512", "--output-tokens", "128"],
                 ["-m", "specpilot", "engine", "command", "--config", str(ROOT / "configs/engine_5090_bridge_smoke.json"),
                  "--mode", "adaptive", "--bridge-config", str(ROOT / "configs/bridge_collect_step1.json"), "--json"],
@@ -97,8 +98,10 @@ def main() -> int:
                  "from specpilot import phase1_assets, phase1_http, phase1_process, phase1_runtime; "
                  "from specpilot import phase1_dependencies, phase1_integrity; "
                  "from specpilot import phase1_install, phase1_wheels, phase1_native, phase1_layout; "
+                 "from specpilot import observability; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
+                 "'observability_module':observability.__file__, "
                  "'disabled_bridge':create_worker_bridge(None,None) is None,'patch_id':PATCH_ID, "
                  "'modules_import_without_optional_dependencies': all(callable(f) for f in "
                  "[assets.check_tokenizer_assets, binding.validate_binding, comparison.compare_runs, "
@@ -107,7 +110,8 @@ def main() -> int:
                  "phase1_runtime.run_target_server, phase1_dependencies.inspect_locked_environment, "
                  "phase1_integrity.verify_inventory, phase1_install.install_locked_environment, "
                  "phase1_wheels.audit_installed_environment, phase1_native.probe_native_environment, "
-                 "phase1_layout.isolate_known_package_conflict])}))"],
+                 "phase1_layout.isolate_known_package_conflict, observability.RequestJournal, "
+                 "observability.replay_observations])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,
@@ -121,6 +125,8 @@ def main() -> int:
             origin = json.loads(report["checks"][-1]["stdout"])
             if not Path(origin["module"]).is_relative_to(install_dir) or not origin["disabled_bridge"]:
                 raise RuntimeError("Standalone import unexpectedly used source or enabled the bridge")
+            if not Path(origin["observability_module"]).is_relative_to(install_dir):
+                raise RuntimeError("Standalone observability import unexpectedly used the source tree")
             if not origin["modules_import_without_optional_dependencies"]:
                 raise RuntimeError("Standalone module exports are incomplete")
             if origin["version"] != __version__ or report["checks"][0]["stdout"].strip() != f"SpecPilot {__version__}":
