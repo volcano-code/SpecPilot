@@ -28,10 +28,14 @@ _MAX_RECORD_BYTES = 1024 * 1024
 _MAX_INTEGER = 2**63 - 1
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 _PRODUCERS = frozenset({"benchmark", "phase1_smoke", "fixture"})
+_SERVICE_PRODUCER = "service_gateway"
 _RULES = frozenset({"finish_done", "content_finish_done", "finish_usage_done", "content_finish_usage_done"})
 _ATTEMPT_OUTCOMES = frozenset({"completed", "http_error", "protocol_error", "incomplete_stream",
                                "timeout", "network_error", "cancelled", "internal_error"})
 _NO_ATTEMPT_OUTCOMES = frozenset({"client_queue_timeout", "not_started", "cancelled"})
+_SERVICE_NO_ATTEMPT_OUTCOMES = _NO_ATTEMPT_OUTCOMES | frozenset({
+    "admission_rejected", "invalid_request", "service_unavailable", "timeout"})
+_DOWNSTREAM_FAILURES = frozenset({"cancelled", "timeout", "internal_error"})
 _FINISH_REASONS = frozenset({"stop", "length", "tool_calls", "content_filter", "other"})
 _DATA_FIELDS = {
     "request_registered": {"planned_ns", "completion_rule"}, "request_queued": set(),
@@ -41,6 +45,8 @@ _DATA_FIELDS = {
     "done_observed": set(), "attempt_finished": {"outcome"}, "request_finished": {"outcome"},
 }
 _REQUEST_KINDS = frozenset({"request_registered", "request_queued", "request_finished"})
+_SERVICE_DATA_FIELDS = {**_DATA_FIELDS, "request_admitted": set()}
+_SERVICE_REQUEST_KINDS = _REQUEST_KINDS | {"request_admitted"}
 _EVENT_FIELDS = {"schema_version", "run_id", "sequence", "observed_ns", "kind", "request_id", "attempt_id", "data"}
 _METRICS = ("http_first_content_s", "planned_first_content_s", "http_e2e_s", "planned_e2e_s",
             "client_queue_s", "max_content_gap_s", "final_stream_stall_s")
@@ -134,12 +140,13 @@ def _read_manifest(path):
 
 def _manifest(value):
     _fields(value, _MANIFEST_FIELDS, "manifest")
-    if type(value["schema_version"]) is not int or value["schema_version"] != 1:
+    if type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2):
         raise _Invalid("unsupported_manifest_version")
     if value["record_type"] != "http_observation_journal" or value["measurement_source"] != "client_http":
         raise _Invalid("invalid_measurement_scope")
     _identifier(value["run_id"], "run_id")
-    if value["producer"] not in _PRODUCERS:
+    producers = _PRODUCERS if value["schema_version"] == 1 else {_SERVICE_PRODUCER}
+    if not isinstance(value["producer"], str) or value["producer"] not in producers:
         raise _Invalid("invalid_producer")
     _fields(value["clock"], {"kind", "unit", "domain_id"}, "clock")
     if value["clock"] != {"kind": "monotonic", "unit": "ns", "domain_id": value["run_id"]}:
@@ -186,8 +193,10 @@ def _manifest(value):
 
 
 class _Replay:
-    def __init__(self, run_id, max_requests):
+    def __init__(self, run_id, max_requests, schema_version=1):
         self.run_id, self.max_requests = run_id, max_requests
+        self.schema_version = schema_version
+        self.service = schema_version == 2
         self.requests = {}
         self.attempt_ids = set()
         self.kinds = Counter()
@@ -196,7 +205,7 @@ class _Replay:
 
     def accept(self, event):
         _fields(event, _EVENT_FIELDS, "event")
-        if type(event["schema_version"]) is not int or event["schema_version"] != 1:
+        if type(event["schema_version"]) is not int or event["schema_version"] != self.schema_version:
             raise _Invalid("unsupported_event_version")
         if event["run_id"] != self.run_id:
             raise _Invalid("event_run_id_mismatch")
@@ -205,10 +214,13 @@ class _Replay:
         timestamp = _int(event["observed_ns"], "observed_ns")
         request_id = _identifier(event["request_id"], "request_id")
         kind, data, attempt_id = event["kind"], event["data"], event["attempt_id"]
-        if not isinstance(kind, str) or kind not in _DATA_FIELDS:
+        data_fields = _SERVICE_DATA_FIELDS if self.service else _DATA_FIELDS
+        request_kinds = _SERVICE_REQUEST_KINDS if self.service else _REQUEST_KINDS
+        no_attempt_outcomes = _SERVICE_NO_ATTEMPT_OUTCOMES if self.service else _NO_ATTEMPT_OUTCOMES
+        if not isinstance(kind, str) or kind not in data_fields:
             raise _Invalid("unknown_event_kind")
-        _fields(data, _DATA_FIELDS[kind], "event_data")
-        if kind in _REQUEST_KINDS:
+        _fields(data, data_fields[kind], "event_data")
+        if kind in request_kinds:
             if attempt_id is not None:
                 raise _Invalid("request_event_has_attempt_id")
         else:
@@ -227,6 +239,8 @@ class _Replay:
             request = {"request_id": request_id, "planned_ns": planned, "completion_rule": data["completion_rule"],
                        "registered_ns": timestamp, "last_ns": timestamp, "queued_ns": None,
                        "attempts": [], "active": None, "outcome": None, "end_ns": None}
+            if self.service:
+                request["admitted_ns"] = None
             self.requests[request_id] = request
         else:
             if request is None:
@@ -236,10 +250,18 @@ class _Replay:
             if timestamp < request["last_ns"]:
                 raise _Invalid("request_time_moved_backwards")
             if kind == "request_queued":
-                if request["queued_ns"] is not None or request["attempts"]:
+                if (request["queued_ns"] is not None or request["attempts"]
+                        or (self.service and request["admitted_ns"] is not None)):
                     raise _Invalid("queue_event_not_before_first_attempt")
                 request["queued_ns"] = timestamp
+            elif kind == "request_admitted":
+                if (request["queued_ns"] is None or request["admitted_ns"] is not None
+                        or request["attempts"]):
+                    raise _Invalid("admission_event_not_after_queue_before_attempt")
+                request["admitted_ns"] = timestamp
             elif kind == "attempt_started":
+                if self.service and request["admitted_ns"] is None:
+                    raise _Invalid("service_attempt_before_admission")
                 index = _int(data["attempt_index"], "attempt_index", 1)
                 if index != len(request["attempts"]) + 1 or request["active"] is not None:
                     raise _Invalid("overlapping_or_nonsequential_attempt")
@@ -259,15 +281,23 @@ class _Replay:
                 request["active"] = attempt
             elif kind == "request_finished":
                 outcome = data["outcome"]
-                if not isinstance(outcome, str) or outcome not in _ATTEMPT_OUTCOMES | _NO_ATTEMPT_OUTCOMES:
+                if not isinstance(outcome, str) or outcome not in _ATTEMPT_OUTCOMES | no_attempt_outcomes:
                     raise _Invalid("invalid_request_outcome")
                 if request["active"] is not None:
                     raise _Invalid("request_terminal_with_active_attempt")
                 if request["attempts"]:
-                    if outcome != request["attempts"][-1]["outcome"]:
+                    latest_outcome = request["attempts"][-1]["outcome"]
+                    downstream_failure = (self.service and latest_outcome == "completed"
+                                          and outcome in _DOWNSTREAM_FAILURES)
+                    if outcome != latest_outcome and not downstream_failure:
                         raise _Invalid("request_attempt_outcome_mismatch")
-                elif outcome not in _NO_ATTEMPT_OUTCOMES:
+                elif outcome not in no_attempt_outcomes:
                     raise _Invalid("request_outcome_requires_attempt")
+                if self.service and outcome in {"admission_rejected", "client_queue_timeout"}:
+                    if request["admitted_ns"] is not None or request["attempts"]:
+                        raise _Invalid("unadmitted_outcome_after_admission")
+                    if outcome == "client_queue_timeout" and request["queued_ns"] is None:
+                        raise _Invalid("queue_timeout_without_queue_observation")
                 if request["planned_ns"] is not None and timestamp < request["planned_ns"]:
                     raise _Invalid("terminal_before_planned_arrival")
                 request.update(outcome=outcome, end_ns=timestamp)
@@ -358,6 +388,9 @@ def _distribution(values):
 
 
 def _report(machine, manifest, blockers, *, bytes_read=0, events_sha256=None):
+    schema_version = manifest["schema_version"] if manifest else 1
+    service = schema_version == 2
+    metrics = (*_METRICS, "admission_queue_s", "gateway_first_content_s", "gateway_e2e_s") if service else _METRICS
     requests = []
     for request in machine.requests.values() if machine is not None else ():
         attempts = [_attempt_summary(item) for item in request["attempts"]]
@@ -373,6 +406,11 @@ def _report(machine, manifest, blockers, *, bytes_read=0, events_sha256=None):
                     planned_first_content_s=_seconds(request["planned_ns"], latest.get("first_content_ns")),
                     planned_e2e_s=_seconds(request["planned_ns"], request["end_ns"]),
                     client_queue_s=_seconds(request["queued_ns"], attempts[0]["started_ns"] if attempts else None))
+        if service:
+            item.update(admitted_ns=request["admitted_ns"],
+                        admission_queue_s=_seconds(request["queued_ns"], request["admitted_ns"]),
+                        gateway_first_content_s=_seconds(request["registered_ns"], latest.get("first_content_ns")),
+                        gateway_e2e_s=_seconds(request["registered_ns"], request["end_ns"]))
         requests.append(item)
     attempts = [attempt for request in requests for attempt in request["attempts"]]
     completed = [item for item in requests if item["outcome"] == "completed"]
@@ -388,6 +426,9 @@ def _report(machine, manifest, blockers, *, bytes_read=0, events_sha256=None):
               "attempts_incomplete": sum(item["outcome"] is None for item in attempts),
               "content_events": sum(item["content_event_count"] for item in attempts),
               "events_by_kind": dict(sorted(machine.kinds.items())) if machine else {}}
+    if service:
+        counts.update(requests_admitted=sum(item["admitted_ns"] is not None for item in requests),
+                      requests_admission_rejected=sum(item["outcome"] == "admission_rejected" for item in requests))
     valid = not blockers
     capture_complete = bool(valid and manifest and manifest["status"] == "closed" and manifest["completed"]
                             and requests and counts["requests_incomplete"] == 0 and counts["attempts_incomplete"] == 0)
@@ -404,7 +445,7 @@ def _report(machine, manifest, blockers, *, bytes_read=0, events_sha256=None):
         incomplete_reasons.append("missing_terminal_observations")
     duration = manifest.get("end_ns") / 1e9 if manifest and manifest.get("end_ns") is not None else None
     known_tokens = sum(item["completion_tokens"] for item in covered)
-    return {"schema_version": 1, "operation": "replay_http_observations", "valid": valid,
+    result = {"schema_version": schema_version, "operation": "replay_http_observations", "valid": valid,
             "passed": capture_complete, "capture_complete": capture_complete,
             "run_id": manifest.get("run_id") if manifest else None,
             "producer": manifest.get("producer") if manifest else None,
@@ -412,8 +453,8 @@ def _report(machine, manifest, blockers, *, bytes_read=0, events_sha256=None):
             "capture_status": manifest.get("status") if manifest else "unreadable",
             "capture_incomplete_reasons": incomplete_reasons,
             "counts": counts, "requests": requests, "duration_s": duration,
-            "latencies_all_observed_s": {name: _distribution([item[name] for item in requests if item[name] is not None]) for name in _METRICS},
-            "latencies_completed_s": {name: _distribution([item[name] for item in completed if item[name] is not None]) for name in _METRICS},
+            "latencies_all_observed_s": {name: _distribution([item[name] for item in requests if item[name] is not None]) for name in metrics},
+            "latencies_completed_s": {name: _distribution([item[name] for item in completed if item[name] is not None]) for name in metrics},
             "known_completion_tokens": known_tokens, "token_count_covered_requests": len(covered),
             "token_count_coverage": len(covered) / len(completed) if completed else None,
             "output_tokens_per_s": known_tokens / duration if capture_complete and completed and len(covered) == len(completed) and duration and duration > 0 else None,
@@ -437,6 +478,15 @@ def _report(machine, manifest, blockers, *, bytes_read=0, events_sha256=None):
                 "recorder_overhead": "Observed producer validation/serialization/lock/write/flush wall time; not isolated CPU or GPU cost, and not a zero-overhead claim.",
                 "durability": "Each event is flushed; no fsync or crash-durability guarantee.",
             }}
+    if service:
+        result["definitions"].update(
+            admission_queue_s="Gateway queue observation to admission observation; no backend or GPU scheduler timing.",
+            gateway_first_content_s="Gateway request registration to first nonempty content observed from its latest backend attempt; not client receipt time.",
+            gateway_e2e_s="Gateway request registration to its observed terminal, including queueing, client processing and downstream sends; not proof that the remote client received all data.",
+            client_queue_s="Gateway queue insertion to first actual backend attempt, including body validation after admission.",
+            request_outcome="Gateway request terminal; a completed backend attempt may still have cancelled, timeout or internal_error delivery.",
+        )
+    return result
 
 
 def replay_observations(run_dir, *, max_bytes=DEFAULT_MAX_BYTES, max_events=DEFAULT_MAX_EVENTS,
@@ -462,7 +512,7 @@ def replay_observations(run_dir, *, max_bytes=DEFAULT_MAX_BYTES, max_events=DEFA
         raw, manifest_signature = _read_manifest(root / "journal.json")
         manifest = _manifest(strict_json_loads(raw.decode("utf-8")))
         declared = manifest["limits"]
-        machine = _Replay(manifest["run_id"], min(max_requests, declared["max_requests"]))
+        machine = _Replay(manifest["run_id"], min(max_requests, declared["max_requests"]), manifest["schema_version"])
         stream, signature = _open_regular(root / "events.jsonl")
         byte_limit = min(max_bytes, declared["max_bytes"])
         event_limit = min(max_events, declared["max_events"])
@@ -511,13 +561,16 @@ class RequestJournal:
     Synchronous writes and flushes are deliberately measured producer overhead.
     close() is idempotent and replays the stored evidence rather than trusting
     in-memory derived metrics. It returns incomplete evidence after a failure.
+    Existing producers retain schema 1. service_gateway selects schema 2, which
+    separates gateway admission and request delivery from backend attempts.
     """
     def __init__(self, output_dir, *, run_id, producer, origin_ns=None,
                  max_events=DEFAULT_MAX_EVENTS, max_bytes=DEFAULT_MAX_BYTES,
                  max_requests=DEFAULT_MAX_REQUESTS, max_record_bytes=4096):
         _identifier(run_id, "run_id")
-        if not isinstance(producer, str) or producer not in _PRODUCERS:
-            raise ValueError("producer must be benchmark, phase1_smoke, or fixture")
+        if not isinstance(producer, str) or producer not in _PRODUCERS | {_SERVICE_PRODUCER}:
+            raise ValueError("producer must be benchmark, phase1_smoke, fixture, or service_gateway")
+        schema_version = 2 if producer == _SERVICE_PRODUCER else 1
         limits = _limits(max_bytes, max_events, max_requests, max_record_bytes)
         current = time.monotonic_ns()
         if origin_ns is not None:
@@ -527,7 +580,7 @@ class RequestJournal:
         self._origin_ns = current if origin_ns is None else origin_ns
         self.output_dir = Path(output_dir).expanduser().absolute()
         self._lock = threading.RLock()
-        self._state = _Replay(run_id, max_requests)
+        self._state = _Replay(run_id, max_requests, schema_version)
         self._limits = limits
         self._closed = False
         self._failed = None
@@ -540,7 +593,7 @@ class RequestJournal:
         try:
             self._stream = (self.output_dir / "events.jsonl").open("xb")
             self._initial_inode = os.fstat(self._stream.fileno())[:3]
-            self._manifest = {"schema_version": 1, "record_type": "http_observation_journal", "run_id": run_id,
+            self._manifest = {"schema_version": schema_version, "record_type": "http_observation_journal", "run_id": run_id,
                 "producer": producer, "measurement_source": "client_http",
                 "clock": {"kind": "monotonic", "unit": "ns", "domain_id": run_id},
                 "status": "running", "completed": False, "end_ns": None, "limits": limits,
@@ -572,7 +625,7 @@ class RequestJournal:
                 if self._count >= self._limits["max_events"]:
                     failure = "event_limit_exceeded"
                     raise _Invalid(failure)
-                event = {"schema_version": 1, "run_id": self._manifest["run_id"], "sequence": self._count + 1,
+                event = {"schema_version": self._manifest["schema_version"], "run_id": self._manifest["run_id"], "sequence": self._count + 1,
                          "observed_ns": self.now_ns() if observed_ns is None else observed_ns,
                          "kind": kind, "request_id": request_id, "attempt_id": attempt_id, "data": data}
                 payload = _encode(event)

@@ -56,7 +56,7 @@ jobs:
       - name: Install CPU dependencies
         id: dependencies
         run: |
-          python -m pip install -e '.[learning]' 'setuptools>=68' wheel
+          python -m pip install -e '.[learning,service]' 'setuptools>=68' wheel
           python -m pip freeze > "$SPECPILOT_CI_ROOT/python-packages.txt"
       - name: Validate candidate compatibility contracts (no runtime execution)
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
@@ -83,6 +83,11 @@ jobs:
         run: |
           python scripts/validate_observability.py \
             --output-dir "$SPECPILOT_CI_ROOT/observability"
+      - name: Retain actual ASGI gateway lifecycle evidence (CPU fixtures)
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python scripts/validate_service.py \
+            --output-dir "$SPECPILOT_CI_ROOT/service"
       - name: Cloud preparation and blocked-host contracts
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
@@ -136,6 +141,9 @@ jobs:
           The observability directory retains real localhost success, partial-stream
           failure and client-queue timeout journals with independently checked
           request counts and replayed client metrics. Its data is explicitly synthetic.
+          The service directory retains actual Uvicorn/HTTP fixture checks for
+          bounded admission, deadline expiry, disconnect propagation and cleanup,
+          with body-free observation replay. It does not certify engine-side abort.
 
           No SGLang installation, model download, CUDA execution, GPU compatibility,
           real-model throughput measurement, or production-readiness certification is performed.

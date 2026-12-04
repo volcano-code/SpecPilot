@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "specpilot-infra"
-version = "0.6.0.dev6"
+version = "0.6.0.dev7"
 description = "Reproducible speculative decoding profiling and cost policy toolkit"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,6 +15,7 @@ dependencies = []
 [project.optional-dependencies]
 learning = ["numpy>=1.26,<3"]
 data = ["transformers==5.19.0", "tokenizers==0.23.2"]
+service = ["httpx==0.28.1", "uvicorn==0.52.1"]
 
 [project.scripts]
 specpilot = "specpilot.cli:main"

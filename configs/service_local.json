@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "upstream_base_url": "http://127.0.0.1:30000",
+  "model": "specpilot-target-only",
+  "max_active_requests": 4,
+  "max_queued_requests": 16,
+  "request_timeout_s": 60.0,
+  "max_request_bytes": 262144,
+  "max_output_tokens": 2048,
+  "shutdown_timeout_s": 5.0,
+  "journal_max_events": 1000000,
+  "journal_max_bytes": 67108864,
+  "journal_max_requests": 100000
+}

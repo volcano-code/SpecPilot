@@ -60,6 +60,25 @@ def _emit_observations(value: object, output: str | None, run_dir: str) -> None:
     print(encoded)
 
 
+def _emit_service_validation(value: object, output: str | None, config_path: str) -> None:
+    """Write a new summary without replacing the config or another report."""
+    encoded = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
+    if output is not None:
+        requested = Path(output).expanduser()
+        destination = requested.resolve()
+        source = Path(config_path).expanduser().resolve()
+        if destination == source or requested.is_symlink() or requested.exists():
+            raise ValueError("Service validation output must be a new file distinct from its config")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.resolve() == source:
+            raise ValueError("Service validation output must not overwrite its config")
+        descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL
+                             | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(encoded + "\n")
+    print(encoded)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="specpilot",
@@ -67,6 +86,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"SpecPilot {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    service = commands.add_parser("service", help="Validate or run a bounded single-process streaming gateway")
+    service_commands = service.add_subparsers(dest="service_command", required=True)
+    validate_service = service_commands.add_parser("validate", help="Check the gateway config without launching a service")
+    validate_service.add_argument("--config", required=True)
+    validate_service.add_argument("--output", help="Optional new JSON report file; existing files are never replaced")
+    serve = service_commands.add_parser("serve", help="Run the loopback ASGI gateway with a new observation directory")
+    serve.add_argument("--config", required=True)
+    serve.add_argument("--output-dir", required=True, help="New directory for service evidence")
+    serve.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1",))
+    serve.add_argument("--port", type=int, default=18080)
 
     compatibility = commands.add_parser(
         "compatibility", help="Validate pinned candidate profiles and inspect runtime metadata without GPU imports")
@@ -372,6 +402,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.command == "service":
+        if args.service_command == "validate":
+            from .service import validate_service_config
+            result = validate_service_config(args.config)
+            _emit_service_validation(result, args.output, args.config)
+            return 0 if result.get("passed") is True else 1
+        from .service import run_service
+        result = run_service(args.config, args.output_dir, host=args.host, port=args.port)
+        return 0 if result is None else result
+
     if args.command == "observe":
         from .observability import replay_observations
         _observation_output(args.output, args.run_dir)

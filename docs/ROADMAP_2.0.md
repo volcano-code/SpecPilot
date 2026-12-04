@@ -60,7 +60,7 @@ Do not describe upstream functionality as original SpecPilot work.
 ### M2 — Runtime observability (Week 2)
 
 - Implemented in dev6: [client HTTP observation and replay](RUNTIME_OBSERVABILITY.md), shared by the modern smoke and existing benchmark. Opaque local request/attempt IDs, bounded body-free event journals, partial-stream failure retention, explicit no-attempt queue expiry, strict read-only replay, latency distributions and usage coverage are covered by actual CPU HTTP and process fixtures.
-- This first increment does not claim engine request/round linkage, engine queue/prefill/decode/speculative timing or GPU token accounting. Those require explicit engine hooks and hardware evidence. The independent cloud work next targets service admission, deadlines and cancellation across the service boundary.
+- This first increment does not claim engine request/round linkage, engine queue/prefill/decode/speculative timing or GPU token accounting. Those require explicit engine hooks and hardware evidence. Dev7 adds [service observations](SERVICE_GATEWAY.md) with separate gateway admission, upstream attempts and downstream completion; existing v1 observations remain supported.
 - Define request/round/attempt IDs and schema version.
 - Separate queue, prefill, decode, draft, verify, draft-extend and end-to-end latency.
 - Attribute accepted versus committed tokens correctly, including EOS/stop.
@@ -83,6 +83,7 @@ Do not describe upstream functionality as original SpecPilot work.
 - Gate: no invalid runtime transition; correctness and fallback pass; decisions traceable.
 
 ### M5 — SLO admission and resource accounting (Weeks 5–6)
+- First independent cloud increment implemented in dev7: a real ASGI text-stream gateway with bounded FIFO request admission, a shared absolute request deadline, downstream backpressure, disconnect cancellation and bounded cleanup. CPU fixtures observe actual upstream connection closure and capacity reuse. This does not establish engine/GPU cancellation, workload fairness, tenant quotas or KV/GDN capacity.
 - Separate gateway admission from SGLang continuous batching.
 - Bounded queues, deadlines, cancellation, tenant limits and overload responses.
 - Account for KV and hybrid GDN/SSM pools.
@@ -96,6 +97,7 @@ Do not describe upstream functionality as original SpecPilot work.
 - Gate: correctness, microbenchmark and end-to-end paired evidence.
 
 ### M7 — Deployable serving platform (Weeks 7–8)
+- Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Authentication, public listeners, tenant controls, rotating telemetry, deployment packaging and the soak gate remain pending. Service dependencies are isolated from the immutable engine installation.
 - SGLang OpenAI-compatible API plus SpecPilot gateway/control plane.
 - Authentication, tenant quotas, rate limits, deadlines, cancellation, health/readiness, config versioning and rollback.
 - Prometheus, Grafana, structured logs and OpenTelemetry.
@@ -120,3 +122,8 @@ Do not describe upstream functionality as original SpecPilot work.
 Correctness/lifecycle gates; bounded queues; reproducible deployment and rollback; raw traces and environment manifest; tuned baselines; repeated comparisons; measured SLO goodput and cost per committed token; limitations documented.
 
 Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achieved results. Do not hide negative outcomes.
+
+The next independent cloud service increment is authenticated tenant admission
+and per-tenant limits, followed by deployment/telemetry integration and a measured
+CPU fault/soak protocol. Single FIFO queue tests do not establish cross-tenant
+fairness or production request capacity.

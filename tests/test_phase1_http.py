@@ -101,7 +101,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
                 return
 
             def event(value, fragment=False):
-                self._send("data: " + json.dumps(value, ensure_ascii=False) + ("\r\r" if mode == "cr_only" else "\n\n"), fragment)
+                self._send("data: " + json.dumps(value, ensure_ascii=False) + ("\r\r" if mode in ("cr_only", "cr_idle_after_done") else "\n\n"), fragment)
 
             if mode == "error":
                 self._send('event: error\ndata: {"error":"secret-fixture-token"}\n\n')
@@ -171,8 +171,8 @@ class FixtureHandler(BaseHTTPRequestHandler):
             if mode == "unframed_done":
                 self._send("data: [DONE]")
                 return
-            self._send("data: [DONE]" + ("\r\r" if mode == "cr_only" else "\n\n"))
-            if mode == "idle_after_done":
+            self._send("data: [DONE]" + ("\r\r" if mode in ("cr_only", "cr_idle_after_done") else "\n\n"))
+            if mode in ("idle_after_done", "cr_idle_after_done"):
                 time.sleep(1)
         except (OSError, ValueError):
             pass
@@ -413,6 +413,9 @@ class Phase1HTTPTests(unittest.TestCase):
         start = time.monotonic()
         self.assertTrue(self.stream("idle_after_done", timeout_s=0.4)["done_received"])
         self.assertLess(time.monotonic() - start, 0.4)
+
+    def test_cr_only_done_does_not_wait_for_an_optional_lf_or_eof(self):
+        self.assertTrue(self.stream("cr_idle_after_done", timeout_s=0.4)["done_received"])
 
     def test_length_finish_is_reported_without_performance_claim(self):
         self.assertEqual(self.stream("length")["finish_reason"], "length")

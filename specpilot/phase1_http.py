@@ -253,62 +253,106 @@ def health(base_url: str, *, timeout_s: float) -> dict:
         return {"http_status": response.status, "response_bytes": size}
 
 
-def _lines(response: http.client.HTTPResponse, check_deadline):
-    decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
-    pending = ""
-    try:
-        for block in _chunks(response, check_deadline):
-            pending += decoder.decode(block)
-            while True:
-                match = re.search(r"\r\n|\r|\n", pending)
-                if match is None or (match.group() == "\r" and match.end() == len(pending)):
-                    break
-                line, pending = pending[:match.start()], pending[match.end():]
-                if len(line) > MAX_LINE_CHARS:
-                    raise Phase1HTTPError("SSE line exceeded the evidence size limit")
-                yield line
-            if len(pending) > MAX_LINE_CHARS:
-                raise Phase1HTTPError("SSE line exceeded the evidence size limit")
-        pending += decoder.decode(b"", final=True)
-    except UnicodeDecodeError as exc:
-        raise Phase1HTTPError("SSE response is not UTF-8") from exc
-    # A final CR is a complete SSE line terminator, including CR-only streams.
-    if pending.endswith("\r"):
-        yield pending[:-1]
-        pending = ""
-    if pending:
-        raise Phase1HTTPError("SSE response ended with an incomplete line", outcome="incomplete_stream")
+class SSEDecoder:
+    """One bounded incremental parser shared by sync smoke and async relay.
 
+    feed()/finish() yield fully framed data strings. Consumers may stop at DONE
+    without waiting for a peer to close its transport. The optional check is
+    also called between buffered lines, including heartbeat-only input.
+    """
 
-def _events(response: http.client.HTTPResponse, check_deadline):
-    data_lines: list[str] = []
-    event_type = "message"
-    event_chars = 0
-    for line in _lines(response, check_deadline):
+    def __init__(self, *, check=None):
+        self.decoder = codecs.getincrementaldecoder("utf-8-sig")("strict")
+        self.pending = ""
+        self.data_lines = []
+        self.event_type = "message"
+        self.event_chars = 0
+        self.total_bytes = 0
+        self.finished = False
+        self.after_cr = False
+        self.check = check or (lambda: None)
+
+    def _line(self, line):
+        if len(line) > MAX_LINE_CHARS:
+            raise Phase1HTTPError("SSE line exceeded the evidence size limit")
         if line == "":
-            if event_type == "error":
+            if self.event_type == "error":
                 raise Phase1HTTPError("Server reported an SSE error")
-            if data_lines:
-                if event_type not in ("message", ""):
-                    raise Phase1HTTPError("Unsupported SSE event type")
-                yield "\n".join(data_lines)
-            data_lines, event_type, event_chars = [], "message", 0
-            continue
+            if self.data_lines and self.event_type not in ("message", ""):
+                raise Phase1HTTPError("Unsupported SSE event type")
+            data = "\n".join(self.data_lines) if self.data_lines else None
+            self.data_lines, self.event_type, self.event_chars = [], "message", 0
+            if data is not None:
+                yield data
+            return
         if line.startswith(":"):
-            continue
+            return
         field, sep, value = line.partition(":")
         if sep and value.startswith(" "):
             value = value[1:]
         if field == "data":
-            event_chars += len(value) + 1
-            if event_chars > MAX_EVENT_CHARS:
+            self.event_chars += len(value) + 1
+            if self.event_chars > MAX_EVENT_CHARS:
                 raise Phase1HTTPError("SSE event exceeded the evidence size limit")
-            data_lines.append(value)
+            self.data_lines.append(value)
         elif field == "event":
-            event_type = value
-    # EOF is not a substitute for the terminating blank line of an SSE frame.
-    if data_lines or event_type != "message":
-        raise Phase1HTTPError("SSE response ended with an incomplete frame", outcome="incomplete_stream")
+            self.event_type = value
+
+    def _buffered_lines(self, *, final=False):
+        while True:
+            self.check()
+            # CR itself terminates a line. Waiting for a possible LF would
+            # delay a fully framed CR-only DONE until the next byte or EOF.
+            # A split CRLF still counts as one terminator, not an empty line.
+            if self.after_cr:
+                if not self.pending and not final:
+                    break
+                if self.pending.startswith("\n"):
+                    self.pending = self.pending[1:]
+                self.after_cr = False
+            match = re.search(r"\r\n|\r|\n", self.pending)
+            if match is None:
+                break
+            self.after_cr = match.group() == "\r" and match.end() == len(self.pending)
+            line, self.pending = self.pending[:match.start()], self.pending[match.end():]
+            yield from self._line(line)
+        if len(self.pending) > MAX_LINE_CHARS:
+            raise Phase1HTTPError("SSE line exceeded the evidence size limit")
+
+    def feed(self, block):
+        self.check()
+        if self.finished:
+            raise Phase1HTTPError("SSE decoder already ended")
+        self.total_bytes += len(block)
+        if self.total_bytes > MAX_RESPONSE_BYTES:
+            raise Phase1HTTPError("HTTP response exceeded the evidence size limit")
+        try:
+            self.pending += self.decoder.decode(block)
+        except UnicodeDecodeError as exc:
+            raise Phase1HTTPError("SSE response is not UTF-8") from exc
+        yield from self._buffered_lines()
+
+    def finish(self):
+        self.check()
+        if self.finished:
+            raise Phase1HTTPError("SSE decoder already ended")
+        self.finished = True
+        try:
+            self.pending += self.decoder.decode(b"", final=True)
+        except UnicodeDecodeError as exc:
+            raise Phase1HTTPError("SSE response is not UTF-8") from exc
+        yield from self._buffered_lines(final=True)
+        if self.pending:
+            raise Phase1HTTPError("SSE response ended with an incomplete line", outcome="incomplete_stream")
+        if self.data_lines or self.event_type != "message":
+            raise Phase1HTTPError("SSE response ended with an incomplete frame", outcome="incomplete_stream")
+
+
+def _events(response: http.client.HTTPResponse, check_deadline):
+    decoder = SSEDecoder(check=check_deadline)
+    for block in _chunks(response, check_deadline):
+        yield from decoder.feed(block)
+    yield from decoder.finish()
 
 
 def _usage(value: object, max_tokens: int) -> dict:
@@ -326,16 +370,8 @@ def _usage(value: object, max_tokens: int) -> dict:
     return selected
 
 
-def stream_chat(base_url: str, *, timeout_s: float, payload: dict,
-                journal=None, request_id: str | None = None) -> dict:
-    """Validate a complete single-choice text stream and return sanitized evidence.
-
-    A framed [DONE], a normal finish reason and nonempty text are all required.
-    This checks a protocol exchange only; callers must independently establish
-    process ownership and model/source identity. An optional RequestJournal
-    records client observations only. The caller owns and closes that journal;
-    recording failures propagate and cannot qualify a successful capture.
-    """
+def validate_stream_payload(payload: dict) -> tuple[str, int, bool]:
+    """Shared response-contract inputs; the gateway separately validates its API."""
     if not isinstance(payload, dict) or payload.get("stream") is not True:
         raise ValueError("stream_chat requires stream=True")
     expected_model = payload.get("model")
@@ -353,7 +389,20 @@ def stream_chat(base_url: str, *, timeout_s: float, payload: dict,
         raise ValueError("stream_options must contain supported boolean options")
     if options.get("continuous_usage_stats", False):
         raise ValueError("Continuous usage summaries are not supported by smoke probes")
-    require_usage = options.get("include_usage", False)
+    return expected_model, max_tokens, options.get("include_usage", False)
+
+
+def stream_chat(base_url: str, *, timeout_s: float, payload: dict,
+                journal=None, request_id: str | None = None) -> dict:
+    """Validate a complete single-choice text stream and return sanitized evidence.
+
+    A framed [DONE], a normal finish reason and nonempty text are all required.
+    This checks a protocol exchange only; callers must independently establish
+    process ownership and model/source identity. An optional RequestJournal
+    records client observations only. The caller owns and closes that journal;
+    recording failures propagate and cannot qualify a successful capture.
+    """
+    expected_model, max_tokens, require_usage = validate_stream_payload(payload)
     if journal is None and request_id is not None:
         raise ValueError("request_id requires an observation journal")
     observation = None if journal is None else _StreamObservation(journal, request_id, require_usage)
@@ -374,79 +423,105 @@ def stream_chat(base_url: str, *, timeout_s: float, payload: dict,
 
 def _consume_chat(base_url, *, timeout_s, payload, expected_model, max_tokens,
                   require_usage, observation):
-    identifier = None
-    finish = None
-    content: list[str] = []
-    usage = None
-    count = 0
-    result = None
+    validator = ChatStreamValidator(expected_model, max_tokens, require_usage, observation)
     with _response(base_url, "/v1/chat/completions", timeout_s=timeout_s,
                    payload=payload, stream=True, observation=observation) as (response, check):
         for data in _events(response, check):
             check()
-            if data == "[DONE]":
-                if observation is not None:
-                    observation.emit("done_observed")
-                text = "".join(content)
-                if finish is None or not text.strip():
-                    raise Phase1HTTPError("Completion ended without finished assistant text")
-                if require_usage and usage is None:
-                    raise Phase1HTTPError("Completion ended without the requested usage summary")
-                result = {"http_status": response.status, "finish_reason": finish,
-                        "response_text_sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-                        "response_text_length": len(text), "chunk_count": count,
-                        "usage": usage, "done_received": True}
+            if validator.accept(data):
                 break
-            chunk = _json_object(data)
-            if "error" in chunk:
-                raise Phase1HTTPError("Server reported a completion error")
-            current_id = chunk.get("id")
-            if not isinstance(current_id, str) or not current_id or len(current_id) > 256:
-                raise Phase1HTTPError("Completion chunk has no valid id")
-            if identifier is None:
-                identifier = current_id
-            if current_id != identifier or chunk.get("model") != expected_model:
-                raise Phase1HTTPError("Completion stream identity changed or model differs")
-            if chunk.get("object") != "chat.completion.chunk":
-                raise Phase1HTTPError("Completion object is not a chat completion chunk")
-            choices = chunk.get("choices")
-            if not isinstance(choices, list) or len(choices) > 1:
-                raise Phase1HTTPError("Completion must have one choice")
-            if chunk.get("usage") is not None:
-                if usage is not None:
-                    raise Phase1HTTPError("Completion contains duplicate usage summaries")
-                usage = _usage(chunk["usage"], max_tokens)
-                if observation is not None:
-                    observation.emit("usage_observed", completion_tokens=usage["completion_tokens"])
-            if not choices:
-                if finish is None or chunk.get("usage") is None:
-                    raise Phase1HTTPError("Empty completion choices require final usage")
-                continue
-            if finish is not None:
-                raise Phase1HTTPError("Completion supplied another choice after finishing")
-            choice = choices[0]
-            if not isinstance(choice, dict) or type(choice.get("index")) is not int or choice["index"] != 0:
-                raise Phase1HTTPError("Completion choice index must be zero")
-            delta = choice.get("delta")
-            if not isinstance(delta, dict) or delta.get("role") not in (None, "assistant"):
-                raise Phase1HTTPError("Completion delta is not an assistant message")
-            if delta.get("tool_calls") or delta.get("refusal"):
-                raise Phase1HTTPError("Smoke completion must contain assistant text")
-            fragment = delta.get("content")
-            if fragment is not None:
-                if not isinstance(fragment, str):
-                    raise Phase1HTTPError("Completion content is not text")
-                content.append(fragment)
-                if fragment and observation is not None:
-                    observation.content(fragment)
-            reason = choice.get("finish_reason")
-            if reason is not None:
-                if reason not in ("stop", "length"):
-                    raise Phase1HTTPError("Completion finish reason is not successful")
-                finish = reason
-                if observation is not None:
-                    observation.emit("finish_observed", finish_reason=finish)
-            count += 1
-    if result is None:
-        raise Phase1HTTPError("Completion stream ended before [DONE]", outcome="incomplete_stream")
+        result = validator.result(response.status)
     return result
+
+
+class ChatStreamValidator:
+    """Shared single-choice text contract; retains a hash, not aggregate text."""
+
+    def __init__(self, expected_model, max_tokens, require_usage, observation=None):
+        self.expected_model = expected_model
+        self.max_tokens = max_tokens
+        self.require_usage = require_usage
+        self.observation = observation
+        self.identifier = None
+        self.finish = None
+        self.usage = None
+        self.count = 0
+        self.text_length = 0
+        self.has_text = False
+        self.text_hash = hashlib.sha256()
+        self.done = False
+
+    def accept(self, data: str) -> bool:
+        if self.done:
+            raise Phase1HTTPError("Completion supplied another event after [DONE]")
+        observation = self.observation
+        if data == "[DONE]":
+            if observation is not None:
+                observation.emit("done_observed")
+            if self.finish is None or not self.has_text:
+                raise Phase1HTTPError("Completion ended without finished assistant text")
+            if self.require_usage and self.usage is None:
+                raise Phase1HTTPError("Completion ended without the requested usage summary")
+            self.done = True
+            return True
+        chunk = _json_object(data)
+        if "error" in chunk:
+            raise Phase1HTTPError("Server reported a completion error")
+        current_id = chunk.get("id")
+        if not isinstance(current_id, str) or not current_id or len(current_id) > 256:
+            raise Phase1HTTPError("Completion chunk has no valid id")
+        if self.identifier is None:
+            self.identifier = current_id
+        if current_id != self.identifier or chunk.get("model") != self.expected_model:
+            raise Phase1HTTPError("Completion stream identity changed or model differs")
+        if chunk.get("object") != "chat.completion.chunk":
+            raise Phase1HTTPError("Completion object is not a chat completion chunk")
+        choices = chunk.get("choices")
+        if not isinstance(choices, list) or len(choices) > 1:
+            raise Phase1HTTPError("Completion must have one choice")
+        if chunk.get("usage") is not None:
+            if self.usage is not None:
+                raise Phase1HTTPError("Completion contains duplicate usage summaries")
+            self.usage = _usage(chunk["usage"], self.max_tokens)
+            if observation is not None:
+                observation.emit("usage_observed", completion_tokens=self.usage["completion_tokens"])
+        if not choices:
+            if self.finish is None or chunk.get("usage") is None:
+                raise Phase1HTTPError("Empty completion choices require final usage")
+            return False
+        if self.finish is not None:
+            raise Phase1HTTPError("Completion supplied another choice after finishing")
+        choice = choices[0]
+        if not isinstance(choice, dict) or type(choice.get("index")) is not int or choice["index"] != 0:
+            raise Phase1HTTPError("Completion choice index must be zero")
+        delta = choice.get("delta")
+        if not isinstance(delta, dict) or delta.get("role") not in (None, "assistant"):
+            raise Phase1HTTPError("Completion delta is not an assistant message")
+        if delta.get("tool_calls") or delta.get("refusal"):
+            raise Phase1HTTPError("Smoke completion must contain assistant text")
+        fragment = delta.get("content")
+        if fragment is not None:
+            if not isinstance(fragment, str):
+                raise Phase1HTTPError("Completion content is not text")
+            self.text_hash.update(fragment.encode("utf-8"))
+            self.text_length += len(fragment)
+            self.has_text = self.has_text or bool(fragment.strip())
+            if fragment and observation is not None:
+                observation.content(fragment)
+        reason = choice.get("finish_reason")
+        if reason is not None:
+            if reason not in ("stop", "length"):
+                raise Phase1HTTPError("Completion finish reason is not successful")
+            self.finish = reason
+            if observation is not None:
+                observation.emit("finish_observed", finish_reason=self.finish)
+        self.count += 1
+        return False
+
+    def result(self, http_status: int) -> dict:
+        if not self.done:
+            raise Phase1HTTPError("Completion stream ended before [DONE]", outcome="incomplete_stream")
+        return {"http_status": http_status, "finish_reason": self.finish,
+                "response_text_sha256": self.text_hash.hexdigest(),
+                "response_text_length": self.text_length, "chunk_count": self.count,
+                "usage": self.usage, "done_received": True}

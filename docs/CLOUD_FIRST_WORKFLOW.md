@@ -30,6 +30,7 @@ GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner
 
 ## CI security
 - CPU CI uses GitHub-hosted runners.
+- CPU development installs the separate `service` extra for actual Uvicorn/HTTPX gateway fixtures on Python 3.11 and 3.12. Do not install it into the frozen engine environment: the two direct service dependencies intentionally use separately tested versions. The resolved CPU package list is retained with each run.
 - The separate `Phase 1 environment` workflow resolves a Python 3.12/Linux wheel graph and collects pinned upstream metadata on hosted Ubuntu 24.04. Its source checkout is read for byte verification; no model weights or engine dependencies are installed. Environment evidence is retained for 30 days, including blocked attempts.
 - The `Phase 1 engine installation` workflow installs the accepted frozen lock in a new bounded venv on hosted Ubuntu 24.04. It audits RECORD and packaged source, then runs CPU native probes in a separate network namespace as the runner user. It retains reports/logs, not the multi-GiB venv or caches. It never downloads model weights or requests GPU inference. See the [qualification contract](PHASE1_ENGINE_QUALIFICATION.md).
 - The managed engine layout preserves both original wheels in the identified DLPack/FlashInfer file collision. uv creates the initial flat installation; the final dependency check uses pinned external pip with `--python` so the approved additional import directory is visible. Recreate environments with the managed installer; do not run a new uv sync over a completed isolated layout.
@@ -49,6 +50,8 @@ GitHub-hosted runners do not provide an RTX 5090 by default. Any paid GPU runner
 - CPU fixtures are never called GPU measurements.
 - Hosted CI retains modern Target-only fixture reports for success, identity mismatch, request timeout and forced cleanup under `phase1-runtime/`; the summary records artifact hashes and explicit fixture labels.
 - The client observation gate retains real loopback success, partial-stream failure and queue-expiry journals plus independently replayed reports under `observability/`. These are labelled software fixtures with no GPU/model execution claim. New observation journals contain no prompt, response body, server response ID or credential; the legacy benchmark content log retains its separately documented redacted response text.
+- The service gate retains eight real Uvicorn/HTTP scenarios under `service/`, including overload, queue expiry, disconnect, upstream timeout, malformed SSE and SIGTERM. Reports check actual backend request/closure counts, bounded admission, terminal records and released capacity. Synthetic fixture output is not engine throughput or GPU cancellation evidence.
+- CPU workflow artifacts have 14-day retention; the environment and installed-engine workflows use their separately configured 30-day retention. Public workflow links and reviewed PR summaries survive artifact expiry but cannot reconstruct expired raw archives.
 - GPU reports record GPU, driver, CUDA, engine commit, model revision, quantization, backend, graph settings, memory and workload trace hash.
 
 ## Development loop

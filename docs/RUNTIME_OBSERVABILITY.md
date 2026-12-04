@@ -1,5 +1,11 @@
 # Client runtime observations and independent replay
 
+The benchmark and modern smoke continue to write the schema 1 contract described
+below. Dev7 also reads/writes [gateway schema 2](SERVICE_GATEWAY.md#service-observation-schema-2),
+which adds admission events and separates backend completion from downstream
+request completion. Old schema 1 files retain their existing validation and report
+shape; a dev6 reader intentionally rejects the new gateway version.
+
 ## Purpose and implemented scope
 
 The dev6 increment makes a request's client-side lifecycle inspectable even when
@@ -187,7 +193,7 @@ headers, midstream timeouts, no-attempt expiry, writer failure, interrupted
 process cleanup, identity separation and malformed evidence. Package validation
 checks the new CLI and installed module outside the source tree.
 
-This increment is ready for further cloud implementation of the service boundary:
-admission, deadlines, cancellation propagation and tenant controls. Engine phase
-hooks, confirmed server-side cancellation, GPU overhead and real model performance
-remain separate integration tasks on the intended hardware.
+Dev7 adds the [service boundary](SERVICE_GATEWAY.md): admission, shared deadlines,
+backpressure and cancellation of owned HTTP connections. Tenant controls remain
+the next cloud increment. Engine phase hooks, confirmed engine-side cancellation,
+GPU overhead and real model performance remain separate integration tasks.
