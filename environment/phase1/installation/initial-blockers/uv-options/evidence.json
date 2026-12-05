@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "publication_scope": "Selected public package, check-result and provenance facts only; no host paths, environment context or raw logs.",
+  "run_url": "https://github.com/volcano-code/SpecPilot/actions/runs/47109079741",
+  "head_sha": "2fcce4077b2ae70daffec5404abaf4ecea490f86",
+  "source_artifact_sha256": "aeb8f5c61751b63bfc4e6bc0cccc013f944d10607c6a10a52bbb0a448ff0ca35",
+  "conclusion": "failure",
+  "blocked_stage": "install-locked-wheels",
+  "uv_version": "0.13.9",
+  "tool_exit_code": 2,
+  "reason": "uv rejects simultaneous --only-binary :all: and --no-build.",
+  "correction": "Keep --only-binary :all:, which already prohibits source builds.",
+  "host_and_lock_preflight_passed": true,
+  "empty_environment_created": true,
+  "locked_dependencies_download_started": false,
+  "installed_environment_verified": false,
+  "model_weights_downloaded": false,
+  "gpu_execution_verified": false
+}

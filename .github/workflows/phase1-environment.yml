@@ -1,0 +1,192 @@
+name: Phase 1 environment
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/phase1-environment.yml'
+      - 'configs/phase1_*'
+      - 'specpilot/phase1_dependencies.py'
+      - 'specpilot/phase1_integrity.py'
+      - 'scripts/resolve_phase1_dependencies.py'
+      - 'scripts/collect_phase1_inventory.py'
+      - 'environment/phase1/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/phase1-environment.yml'
+      - 'configs/phase1_*'
+      - 'specpilot/phase1_dependencies.py'
+      - 'specpilot/phase1_integrity.py'
+      - 'scripts/resolve_phase1_dependencies.py'
+      - 'scripts/collect_phase1_inventory.py'
+      - 'environment/phase1/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phase1-environment-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  resolve:
+    name: Resolve Linux Python 3.12 wheel dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SPECPILOT_ENV_EVIDENCE: ci-results/environment-python312
+      CUDA_VISIBLE_DEVICES: ''
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned resolver tool only
+        run: python -m pip install 'uv==0.13.9'
+      - name: Resolve the complete candidate wheel graph without installing it
+        run: |
+          python scripts/resolve_phase1_dependencies.py \
+            --manifest configs/phase1_compatibility_manifest.json \
+            --python-version 3.12 --timeout 600 \
+            --output-dir "$SPECPILOT_ENV_EVIDENCE/resolve"
+      - name: Retain resolution evidence including blocked results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-dependencies-python312-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.SPECPILOT_ENV_EVIDENCE }}/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Describe this dependency gate
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = Path(os.environ['SPECPILOT_ENV_EVIDENCE']) / 'resolve/resolution.json'
+          result = json.loads(report.read_text()) if report.is_file() else {}
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
+              stream.write('## Linux Python 3.12 dependency resolution\n\n')
+              stream.write('Status: ' + str(result.get('status', 'no report')) + '\n\n')
+              stream.write('This job resolves a hash-pinned wheel graph using public PyPI. '
+                           'It does not install the engine, import CUDA, download models, '
+                           'or certify binary/GPU compatibility. A blocked resolver is a failed gate, '
+                           'not a successful environment qualification.\n')
+          PY
+  inventories:
+    name: Collect pinned metadata and verify real engine source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SPECPILOT_ENV_EVIDENCE: ci-results/phase1-inventories
+      CUDA_VISIBLE_DEVICES: ''
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Collect the complete pinned Python source inventory
+        id: engine_inventory
+        env:
+          SPECPILOT_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/collect_phase1_inventory.py \
+            --manifest configs/phase1_compatibility_manifest.json --kind engine \
+            --github-token-env SPECPILOT_GITHUB_TOKEN \
+            --timeout 120 --output-dir "$SPECPILOT_ENV_EVIDENCE/engine"
+      - name: Collect model file hashes without downloading any model files
+        if: ${{ !cancelled() }}
+        run: |
+          python scripts/collect_phase1_inventory.py \
+            --manifest configs/phase1_compatibility_manifest.json --kind model \
+            --timeout 120 --output-dir "$SPECPILOT_ENV_EVIDENCE/model"
+      - name: Check out the immutable engine source for a real byte comparison
+        if: ${{ !cancelled() && steps.engine_inventory.outcome == 'success' }}
+        uses: actions/checkout@v4
+        with:
+          repository: sgl-project/sglang
+          ref: 297e54fd105e974cdf401e5b4d20253a22c16f90
+          path: .phase1-engine-source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /python/sglang/
+            !/python/sglang/multimodal_gen/.claude/skills
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify checkout identity and every inventoried Python file
+        if: ${{ !cancelled() && steps.engine_inventory.outcome == 'success' }}
+        run: |
+          python - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          from specpilot.io import write_json
+          from specpilot.phase1_integrity import inventory_sha256, load_inventory
+          profile = json.load(open('configs/phase1_compatibility_manifest.json'))
+          checkout = Path('.phase1-engine-source')
+          def git(*args):
+              return subprocess.check_output(['git', '-C', str(checkout), *args], text=True).strip()
+          actual = git('rev-parse', 'HEAD')
+          patterns = ['/python/sglang/', '!/python/sglang/multimodal_gen/.claude/skills']
+          observed_patterns = git('sparse-checkout', 'list').splitlines()
+          cone_mode = git('config', '--bool', '--default', 'false', '--get', 'core.sparseCheckoutCone')
+          alias = checkout / 'python/sglang/multimodal_gen/.claude/skills'
+          alias_absent = not alias.exists() and not alias.is_symlink()
+          evidence = Path(os.environ['SPECPILOT_ENV_EVIDENCE']) / 'engine'
+          inventory = load_inventory(evidence / 'inventory.json', profile, 'engine')
+          passed = (actual == profile['engine']['revision'] and observed_patterns == patterns
+                    and cone_mode == 'false' and alias_absent)
+          provenance = {
+              'schema_version': 1, 'operation': 'checkout_source_identity',
+              'repository': profile['engine']['repo'], 'expected_revision': profile['engine']['revision'],
+              'observed_revision': actual, 'checkout_identity_verified': passed,
+              'scope': 'all_tracked_python_source_files', 'source_prefix': 'python/sglang/',
+              'inventory_sha256': inventory_sha256(inventory), 'expected_file_count': len(inventory['files']),
+              'sparse_checkout': {'cone_mode': cone_mode == 'true', 'requested_patterns': patterns,
+                                  'observed_patterns': observed_patterns,
+                                  'excluded_non_python_alias': 'python/sglang/multimodal_gen/.claude/skills',
+                                  'excluded_alias_absent': alias_absent,
+                                  'reason': 'Pinned directory symlink aliases .agents/skills; its tracked Python files remain selected.'},
+              'workflow': {key: os.environ.get(key) for key in
+                           ('GITHUB_REPOSITORY', 'GITHUB_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT')},
+              'source_bytes_verified': False, 'installed_wheel_verified': False,
+              'gpu_execution_verified': False,
+          }
+          write_json(evidence / 'checkout-provenance.json', provenance)
+          if not passed:
+              raise SystemExit('Engine checkout identity or explicit sparse selection differs from the expected contract')
+          PY
+          python -m specpilot phase1 verify --kind engine \
+            --manifest configs/phase1_compatibility_manifest.json \
+            --inventory "$SPECPILOT_ENV_EVIDENCE/engine/inventory.json" \
+            --root .phase1-engine-source/python/sglang --timeout 180 \
+            --output "$SPECPILOT_ENV_EVIDENCE/engine/source-verification.json" \
+            > "$SPECPILOT_ENV_EVIDENCE/engine/source-verification.stdout.json"
+      - name: Retain inventories and file verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase1-inventories-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.SPECPILOT_ENV_EVIDENCE }}/
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Describe the source and model evidence boundary
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Pinned source and model metadata
+
+          Engine verification compares a real source checkout's Python files with
+          GitHub Git blob identities. Generated wheel files and native libraries
+          are outside this source-checkout scope; an installed wheel is not certified.
+
+          Model metadata includes all files and LFS payload SHA-256 hashes at the
+          fixed revision. No model files or weights are downloaded in this job,
+          so local model-byte and GPU-execution verification remain pending.
+          TEXT

@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "operation": "collect_phase1_inventory",
+  "kind": "engine",
+  "status": "collected",
+  "passed": true,
+  "started_at_utc": "2026-12-03T07:59:12.317299+00:00",
+  "finished_at_utc": "2026-12-03T07:59:13.619644+00:00",
+  "metadata_only": true,
+  "model_weights_downloaded": false,
+  "source_contents_downloaded": false,
+  "local_files_verified": false,
+  "source_independently_attested": false,
+  "gpu_execution_verified": false,
+  "performance_claims_allowed": false,
+  "sources": [
+    {
+      "url": "https://api.github.com/repos/sgl-project/sglang/git/commits/297e54fd105e974cdf401e5b4d20253a22c16f90",
+      "bytes": 2655,
+      "response_sha256": "0c4d724f64a098adade5231122e0aea20d8f71d9c5c1de40105cad93e7405597"
+    },
+    {
+      "url": "https://api.github.com/repos/sgl-project/sglang/git/trees/6808ffdc5b74696986b08aa4fc41b35ed5a44b81",
+      "bytes": 6110,
+      "response_sha256": "00ccc0515caee8b4c9c7b94d48b930c1b56f33c927cda1194a495a093349cfe5"
+    },
+    {
+      "url": "https://api.github.com/repos/sgl-project/sglang/git/trees/60dafa553ad25ce339dceca20054eb04710174aa",
+      "bytes": 1964,
+      "response_sha256": "a18a291a4695f539d8704bbc884c4e185b6f48966de8f88f6db9b9b68dfa77b9"
+    },
+    {
+      "url": "https://api.github.com/repos/sgl-project/sglang/git/trees/59d0124f3291026c2fbb98a571179c1385af3207?recursive=1",
+      "bytes": 1745638,
+      "response_sha256": "4935540a6e34a5d60c96cc13c275192e1052388ec1d3e20afdf5dc537ab973c6"
+    }
+  ],
+  "manifest_sha256": "11ca4542e6552d281f44f1bb0042bdf372a0f0ff2fe084508955af6bbaaff164",
+  "repo": "sgl-project/sglang",
+  "revision": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+  "inventory_sha256": "f3b63dd0c7a93c1b66bb0db5ceef47dfa951fd90c397bbc89f9b5891b90b2a65",
+  "inventory_file": "inventory.json",
+  "file_count": 4809,
+  "total_file_bytes": 68917196
+}

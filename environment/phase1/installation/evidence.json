@@ -1,0 +1,259 @@
+{
+  "schema_version": 1,
+  "snapshot_id": "phase1-installed-engine-2026-12-03",
+  "specpilot_version": "0.6.0.dev5",
+  "publication_scope": "Allowlisted package identities, check outcomes, source hashes and public workflow references; no host paths, network namespace identifiers, environment context or raw runtime logs.",
+  "source_run": {
+    "repository": "volcano-code/SpecPilot",
+    "head_sha": "ee439f646055d9026c2b611358b5d20db4b9b5db",
+    "tree_sha": "23f015ca375e711a812e34677dceef70ecf93717",
+    "run_id": 47115527135,
+    "run_attempt": 1,
+    "job_id": 144285366441,
+    "run_url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527135",
+    "conclusion": "success"
+  },
+  "artifact": {
+    "id": 15724746914,
+    "name": "phase1-installed-engine-47115527135-1",
+    "sha256": "f5d52bc49dcf23189a0f90917b01e6bb6120be5f56957325dfe7b2e467e6d96e",
+    "bytes": 708955,
+    "url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527135/artifacts/15724746914",
+    "full_runtime_evidence_retained_in_actions": true
+  },
+  "inputs": {
+    "manifest_sha256": "11ca4542e6552d281f44f1bb0042bdf372a0f0ff2fe084508955af6bbaaff164",
+    "lock_sha256": "14f77d13b5a8ae3e5652a099733547f8517951ed86dbd5abf6453019bc4635b0",
+    "engine_inventory_sha256": "f3b63dd0c7a93c1b66bb0db5ceef47dfa951fd90c397bbc89f9b5891b90b2a65",
+    "engine_version": "0.5.23",
+    "engine_revision": "297e54fd105e974cdf401e5b4d20253a22c16f90"
+  },
+  "installation": {
+    "passed": true,
+    "target": {
+      "python_version": "3.12",
+      "platform": "x86_64-manylinux_2_34",
+      "glibc_min": [
+        2,
+        34
+      ],
+      "index": "https://pypi.org/simple"
+    },
+    "locked_distributions": 207,
+    "installer": "uv 0.13.9",
+    "final_dependency_checker": "external pip 26.2.2 --python TARGET check",
+    "checker_added_to_engine": false,
+    "flat_dependency_consistency_verified": true,
+    "final_dependency_consistency_verified": true,
+    "exact_environment_verified": true,
+    "peak_owned_allocated_bytes": 10398941184,
+    "stages": [
+      {
+        "name": "host-inspection",
+        "status": "passed",
+        "elapsed_s": 0.133529
+      },
+      {
+        "name": "checker-version",
+        "status": "passed",
+        "elapsed_s": 0.166364
+      },
+      {
+        "name": "uv-version",
+        "status": "passed",
+        "elapsed_s": 0.01972
+      },
+      {
+        "name": "create-environment",
+        "status": "passed",
+        "elapsed_s": 0.062352
+      },
+      {
+        "name": "install-locked-wheels",
+        "status": "passed",
+        "elapsed_s": 50.248573
+      },
+      {
+        "name": "flat-dependency-check",
+        "status": "passed",
+        "elapsed_s": 6.462646
+      },
+      {
+        "name": "isolate-package-layout",
+        "status": "passed",
+        "elapsed_s": 10.794389
+      },
+      {
+        "name": "final-dependency-check",
+        "status": "passed",
+        "elapsed_s": 6.365134
+      },
+      {
+        "name": "installed-inspection",
+        "status": "passed",
+        "elapsed_s": 6.245978
+      }
+    ]
+  },
+  "package_layout": {
+    "passed": true,
+    "policy": "isolate torch-c-dlpack-ext 0.1.5 from flashinfer-python 0.7.2",
+    "observed_flat_winner": "torch-c-dlpack-ext",
+    "original_payload_manifest": {
+      "sha256": "7417fd3fbc239092c1ebe5b86ca48e82e0247af3d29f9955380750834a0795ab",
+      "files": 20,
+      "bytes": 2208242,
+      "installer_generated_metadata": [
+        "torch_c_dlpack_ext-0.1.5.dist-info/INSTALLER",
+        "torch_c_dlpack_ext-0.1.5.dist-info/REQUESTED"
+      ]
+    },
+    "record_bytes_preserved": true,
+    "record_rewritten": false,
+    "record_sha256_before": "3ca68ad15fde3e4ea2ecf0f1cea8ba0d62ec8397957f68eb80653fc01a0040c0",
+    "record_sha256_after": "3ca68ad15fde3e4ea2ecf0f1cea8ba0d62ec8397957f68eb80653fc01a0040c0",
+    "metadata_graph_unchanged": true,
+    "metadata_graph_sha256": "d5eb0d13afa5f0288786f888189872fae24b302c89947b1bf339b0c6d7c5a44e",
+    "approved_site_count": 1,
+    "path_only_pth_verified": true
+  },
+  "installed_record_audit": {
+    "passed": true,
+    "expected_distributions": 207,
+    "verified_distributions": 207,
+    "hashed_file_records": 77460,
+    "hashed_bytes": 10067579254,
+    "unhashed_generated_records": 207,
+    "blockers": [],
+    "independent_original_wheel_attestation": false
+  },
+  "engine_python_audit": {
+    "passed": true,
+    "upstream_python_files": 4809,
+    "installed_python_files": 4719,
+    "git_matched_files": 4718,
+    "git_matched_bytes": 68291131,
+    "permitted_aot_omissions": 91,
+    "generated_files": [
+      {
+        "path": "_version.py",
+        "bytes": 522,
+        "sha256": "4fd058b5693ae0d57f3d2e9e826f1b39db0d57a30e1d7b7817673c037331e36f",
+        "git_source_verified": false
+      }
+    ],
+    "complete_git_checkout_claimed": false,
+    "blockers": []
+  },
+  "native_checks": {
+    "suite": "phase1-native-cpu-v2",
+    "status": "cpu_passed_hardware_pending",
+    "passed": true,
+    "cpu_checks_passed": true,
+    "non_hardware_diagnostics_passed": true,
+    "all_native_imports_passed": false,
+    "driver_dependent_checks_pending": true,
+    "summary": {
+      "planned": 9,
+      "completed": 9,
+      "passed": 8,
+      "hardware_blocked": 1,
+      "blocked": 0
+    },
+    "probes": [
+      {
+        "probe_id": "torch_cpu",
+        "role": "required_cpu",
+        "status": "passed",
+        "reason": null
+      },
+      {
+        "probe_id": "torch_c_dlpack_ext_cpu",
+        "role": "required_cpu",
+        "status": "passed",
+        "reason": null
+      },
+      {
+        "probe_id": "tokenizers_cpu",
+        "role": "required_cpu",
+        "status": "passed",
+        "reason": null
+      },
+      {
+        "probe_id": "safetensors_numpy_cpu",
+        "role": "required_cpu",
+        "status": "passed",
+        "reason": null
+      },
+      {
+        "probe_id": "sglang_import",
+        "role": "required_cpu",
+        "status": "passed",
+        "reason": null
+      },
+      {
+        "probe_id": "torchaudio_import",
+        "role": "native_diagnostic",
+        "status": "passed",
+        "reason": null
+      },
+      {
+        "probe_id": "torchvision_import",
+        "role": "native_diagnostic",
+        "status": "passed",
+        "reason": null
+      },
+      {
+        "probe_id": "sgl_kernel_import",
+        "role": "native_diagnostic",
+        "status": "hardware_blocked",
+        "reason": "sglang_kernel_0_4_10_driver_library_missing"
+      },
+      {
+        "probe_id": "flashinfer_import",
+        "role": "native_diagnostic",
+        "status": "passed",
+        "reason": null
+      }
+    ]
+  },
+  "network_isolation": {
+    "passed": true,
+    "mechanism": "separate OS network namespace, runner identity, matching target interpreter",
+    "probe_interpreter_prefixes_match": true
+  },
+  "source_report_sha256": {
+    "install/install.json": "c176f0cb848fcfe2f116168646e05339ce8ef17604ee7a0460d8490b309666f5",
+    "install/layout.json": "ebb67aaed5918512663773665a2b3ae7d179c1d5927ff29af485c803fc5f20f3",
+    "install/installed-inspection.json": "9d4adfd823f378581c94490e94d70e055c4dd0116df28f50801caf534fc0c5eb",
+    "audit.json": "6a206f49494cd94b156ada285520fe899a5ddb2b3fd236fda1a7f98a7845b8f1",
+    "native/native.json": "a457df16d095f4d2cee40bdef55b4268c527f0dd85d39efd6ab25a543a84c3a1",
+    "network-isolation.json": "351aabcf03c3d541d4d9daa0b6f618ebcfc9bfa431c61e6cf985f3e748bde21a"
+  },
+  "fresh_resolution_observation": {
+    "run_url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527110",
+    "candidate_lock_sha256": "b89b782f8d5e53f8d36734ead8d0fcf29ad167029fe42f4b39f9e5d722fde3f6",
+    "frozen_lock_replaced": false,
+    "changes": [
+      {
+        "distribution": "fastapi",
+        "frozen_version": "0.165.0",
+        "fresh_version": "0.165.1"
+      }
+    ],
+    "unchanged_distributions": 206,
+    "engine_inventory_unchanged": true,
+    "model_inventory_unchanged": true
+  },
+  "scope": {
+    "installed_cpu_environment_qualified": true,
+    "full_native_gpu_environment_qualified": false,
+    "model_weights_downloaded": false,
+    "model_bytes_verified": false,
+    "model_execution_verified": false,
+    "gpu_execution_verified": false,
+    "performance_claims_allowed": false,
+    "deployment_ready": false
+  },
+  "provenance_boundary": "Read from checksum-verified Actions artifact and immutable repository inputs. This public summary omits host context and raw logs; it is not an independent signature or a GPU/model execution attestation."
+}

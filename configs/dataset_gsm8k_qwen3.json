@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "name": "gsm8k-train-qwen3-8b-infra-v1",
+  "seed": 5090,
+  "sources": [
+    {
+      "id": "openai-gsm8k-official-train",
+      "path": "../data/gsm8k-qwen3-source/source-00.jsonl",
+      "url": "https://raw.githubusercontent.com/openai/grade-school-math/3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/train.jsonl",
+      "revision": "3101c7d5072418e28b9008a6636bde82a006892c",
+      "sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
+      "license": "MIT",
+      "text_field": "question",
+      "id_field": null,
+      "group_field": null,
+      "fixture": false
+    }
+  ],
+  "models": {
+    "target": {
+      "id": "Qwen/Qwen3-8B",
+      "revision": "b968826d9c46dd6066d109eabc6255188de91218"
+    },
+    "draft": {
+      "id": "Tengyunw/qwen3_8b_eagle3",
+      "revision": "2a1059d51f622b8cad7d7d72840153ffea5488a0"
+    }
+  },
+  "tokenizer": {
+    "backend": "transformers",
+    "path": "../assets/qwen3-8b-tokenizer",
+    "model_id": "Qwen/Qwen3-8B",
+    "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "files": {
+      "config.json": {
+        "sha256": "f7c4eadfbbf522470667b797a3c89be2524832d2d599797248dc304fff447c30",
+        "git_blob_sha1": "d46195ac87f837ad233d02b2f80f148bf7c005e0"
+      },
+      "tokenizer.json": {
+        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+        "git_blob_sha1": "949e1ec83f61520a25c75426edc4a43acc36f29a"
+      },
+      "tokenizer_config.json": {
+        "sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+        "git_blob_sha1": "417d038a63fa3de29cfde265caedae14d1a58d92"
+      }
+    },
+    "add_special_tokens": true,
+    "mode": "raw_completions",
+    "transformers_version": "5.19.0",
+    "tokenizers_version": "0.23.2"
+  },
+  "budgets": {
+    "context_length": 4096,
+    "max_input_tokens": 3072,
+    "max_output_tokens": 512
+  },
+  "split_ratios": {
+    "train": 0.6,
+    "val": 0.2,
+    "test": 0.2
+  },
+  "grouping": {
+    "near_duplicate_jaccard": 0.8,
+    "shingle_size": 3,
+    "numeric_templates": true
+  },
+  "length_bucket_edges": [
+    64,
+    128,
+    256,
+    512,
+    1024,
+    3072
+  ],
+  "minimum_per_split": 32
+}

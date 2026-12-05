@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "verified_at_date": "2026-12-01",
+  "scope": "Primary-source identity and declared requirements only; not installation or hardware validation.",
+  "engine": {
+    "repository": "sgl-project/sglang",
+    "latest_release_at_check": "v0.5.23",
+    "published_at": "2026-11-02T22:14:10Z",
+    "release_url": "https://github.com/sgl-project/sglang/releases/tag/v0.5.23",
+    "tag_object": "7df5dd09bc2f0e7e1509a1f7c2a40dff00ad8a01",
+    "tag_object_url": "https://api.github.com/repos/sgl-project/sglang/git/tags/7df5dd09bc2f0e7e1509a1f7c2a40dff00ad8a01",
+    "commit": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+    "pyproject_git_blob": "7883115d8634d9be2aad9f69e700882da6cdd57b",
+    "pyproject_url": "https://github.com/sgl-project/sglang/blob/297e54fd105e974cdf401e5b4d20253a22c16f90/python/pyproject.toml",
+    "declared_requirements": {
+      "python": ">=3.11",
+      "torch": "==2.14.1",
+      "transformers": "==5.19.0",
+      "tokenizers": "==0.23.2",
+      "cuda-python": ">=13.0",
+      "flashinfer_python[cu13]": "==0.7.2",
+      "sglang-kernel": "==0.4.10",
+      "torchaudio": "==2.11.0"
+    },
+    "complete_dependency_resolution_performed": false
+  },
+  "model": {
+    "repository": "nvidia/Qwen3.8-27B-NVFP4",
+    "revision": "482ca0f3832238542f8f5295dde86b5f22711d80",
+    "revision_url": "https://huggingface.co/nvidia/Qwen3.8-27B-NVFP4/commit/482ca0f3832238542f8f5295dde86b5f22711d80",
+    "tree_url": "https://huggingface.co/nvidia/Qwen3.8-27B-NVFP4/tree/482ca0f3832238542f8f5295dde86b5f22711d80",
+    "license": "Apache-2.0",
+    "weights_downloaded": false
+  },
+  "cookbook": {
+    "git_blob": "e99d6986f347fb344ea91f4d6d150db6fad2fcd1",
+    "url": "https://github.com/sgl-project/sglang/blob/297e54fd105e974cdf401e5b4d20253a22c16f90/docs/cookbook/autoregressive/Qwen/Qwen3.8-27B.mdx",
+    "recipe_config_url": "https://github.com/sgl-project/sglang/blob/297e54fd105e974cdf401e5b4d20253a22c16f90/docs/src/snippets/configs/Qwen/qwen3.8-27b.jsx",
+    "recipe_config_git_blob": "d38ac36daec4cb553cb710aac66de3a4648362c3",
+    "measured_engine_version": "0.5.19",
+    "scope_caution": "The cookbook documents RTX 5090; this is not proof on this user's RTX 5090 D, driver, display load or v0.5.23.",
+    "target_only": {
+      "speculation": false
+    },
+    "mtp": {
+      "algorithm": "EAGLE",
+      "num_steps": 3,
+      "topk": 1,
+      "num_draft_tokens": 4,
+      "in_checkpoint": true
+    },
+    "dspark": {
+      "algorithm": "DSPARK",
+      "draft_repository": "RadixArk/Qwen3.8-27B-DSpark",
+      "draft_revision_verified": false,
+      "parameter": "speculative-dspark-block-size",
+      "default_block_size_for_named_draft": 7,
+      "verify_window": "gamma + 1",
+      "uses_num_draft_tokens": false
+    },
+    "dflash2": {
+      "algorithm": "DFLASH",
+      "draft_repository": "incoai/Qwen3.8-27B-DFlash2",
+      "draft_revision_verified": false,
+      "num_draft_tokens": 8
+    },
+    "caveats": [
+      "NVIDIA export has no kv_cache_scheme; auto selects BF16. Published recipe explicitly pins fp8_e4m3.",
+      "GDN state pool and attention KV pool require method-specific sizing; display memory headroom matters.",
+      "Recipe MTP memory allocation 0.93 (bf16 state) or 0.94 (fp32 state) may exceed user's available memory.",
+      "MTP recipe uses --enable-linear-replayssm-spec on SM120/SM121; bf16 state has state-drift warning and requires correctness gate.",
+      "SM120 recipes use flashinfer attention; trtllm_mha is documented SM100-only. MTP requires compatible uniform_q_len planning; triton alternative is documented."
+    ]
+  },
+  "dependency_note": {
+    "torchaudio": "2.11 uses PyTorch stable ABI and supports torch>=2.11; version number mismatch by itself is not proof of dependency conflict.",
+    "url": "https://docs.pytorch.org/audio/stable/installation"
+  },
+  "verification_gates": {
+    "source_identity": true,
+    "dependency_resolution": false,
+    "model_integrity": false,
+    "gpu_smoke": false,
+    "correctness": false,
+    "performance": false
+  }
+}

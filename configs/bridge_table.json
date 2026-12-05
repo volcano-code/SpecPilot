@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "sglang_version": "0.5.22",
+  "mode": "table",
+  "timing": "none",
+  "run_id": "table-test-r1",
+  "output_dir": "../runs/table-test-r1/capture",
+  "split": "test",
+  "model_path": "../runs/models/table.json",
+  "allow_fixture_model": false,
+  "start_paused": true
+}

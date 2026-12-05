@@ -1,0 +1,10 @@
+{
+  "batch_size": 1,
+  "padded_batch_size": 1,
+  "context_mean": 512.0,
+  "context_max": 512.0,
+  "recent_accept": 1.5,
+  "current_step": 1,
+  "dwell_rounds": 5
+}
+

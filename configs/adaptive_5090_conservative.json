@@ -1,0 +1,9 @@
+{
+  "ema_alpha": 0.1,
+  "update_interval": 10,
+  "warmup_batches": 20,
+  "down_hysteresis": -0.35,
+  "up_hysteresis": 0.1,
+  "ceiling_coeff": 0,
+  "1": {"candidate_steps": [1, 3, 5]}
+}

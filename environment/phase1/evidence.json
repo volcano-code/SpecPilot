@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "snapshot_id": "phase1-environment-2026-12-03",
+  "profile_id": "qwen38-target-only-sm120",
+  "manifest_sha256": "11ca4542e6552d281f44f1bb0042bdf372a0f0ff2fe084508955af6bbaaff164",
+  "source_run": {
+    "repository": "volcano-code/SpecPilot",
+    "head_sha": "d0606c7388b98c5795ce74ef191ecdcde06aa3d0",
+    "run_id": 47062454305,
+    "run_url": "https://github.com/volcano-code/SpecPilot/actions/runs/47062454305",
+    "run_attempt": 1,
+    "conclusion": "success",
+    "jobs": [
+      {
+        "id": 144101067069,
+        "name": "Collect pinned metadata and verify real engine source",
+        "conclusion": "success"
+      },
+      {
+        "id": 144101067509,
+        "name": "Resolve Linux Python 3.12 wheel dependencies",
+        "conclusion": "success"
+      }
+    ],
+    "artifacts": [
+      {
+        "id": 15697836858,
+        "name": "phase1-inventories-47062454305-1",
+        "size_in_bytes": 596298,
+        "url": "https://api.github.com/repos/volcano-code/SpecPilot/actions/artifacts/15697836858",
+        "archive_download_url": "https://api.github.com/repos/volcano-code/SpecPilot/actions/artifacts/15697836858/zip",
+        "expired": false,
+        "created_at": "2026-12-03T07:59:24Z",
+        "expires_at": "2027-01-02T07:59:22Z",
+        "updated_at": "2026-12-03T07:59:24Z",
+        "digest": "sha256:7b3138c4c390c23b85e7082fa19d849f09c5f2d57549184b72296d8bbca0db34",
+        "workflow_run": {
+          "id": 47062454305,
+          "repository_id": 1475602944,
+          "head_repository_id": 1475602944,
+          "head_branch": "research/phase1-cloud",
+          "head_sha": "d0606c7388b98c5795ce74ef191ecdcde06aa3d0"
+        }
+      },
+      {
+        "id": 15696009856,
+        "name": "phase1-dependencies-python312-47062454305-1",
+        "size_in_bytes": 516676,
+        "url": "https://api.github.com/repos/volcano-code/SpecPilot/actions/artifacts/15696009856",
+        "archive_download_url": "https://api.github.com/repos/volcano-code/SpecPilot/actions/artifacts/15696009856/zip",
+        "expired": false,
+        "created_at": "2026-12-03T07:59:18Z",
+        "expires_at": "2027-01-02T07:59:17Z",
+        "updated_at": "2026-12-03T07:59:18Z",
+        "digest": "sha256:326cc7486a6cf5cdac3d493f2135460fc35c2d13ce54d72d2c7030b1bf828601",
+        "workflow_run": {
+          "id": 47062454305,
+          "repository_id": 1475602944,
+          "head_repository_id": 1475602944,
+          "head_branch": "research/phase1-cloud",
+          "head_sha": "d0606c7388b98c5795ce74ef191ecdcde06aa3d0"
+        }
+      }
+    ]
+  },
+  "dependency_resolution": {
+    "status": "resolved",
+    "package_count": 207,
+    "distribution_sha256_count": 4553,
+    "target": {
+      "python_version": "3.12",
+      "platform": "x86_64-manylinux_2_34",
+      "glibc_min": [
+        2,
+        34
+      ],
+      "index": "https://pypi.org/simple"
+    },
+    "lock_sha256": "14f77d13b5a8ae3e5652a099733547f8517951ed86dbd5abf6453019bc4635b0",
+    "exact_profile_versions_match": true
+  },
+  "engine_source": {
+    "revision": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+    "inventory_sha256": "f3b63dd0c7a93c1b66bb0db5ceef47dfa951fd90c397bbc89f9b5891b90b2a65",
+    "file_count": 4809,
+    "verified_bytes": 68917196,
+    "source_scope_verified": true,
+    "scope": "all tracked Python source files in the explicitly recorded sparse checkout"
+  },
+  "model_metadata": {
+    "repo": "nvidia/Qwen3.8-27B-NVFP4",
+    "revision": "482ca0f3832238542f8f5295dde86b5f22711d80",
+    "inventory_sha256": "ac77b4ebf19f40966453c6bb0e4a25c41a2dc2995627f5ef7b0be183dafd2f55",
+    "file_count": 19,
+    "total_file_bytes": 21945291730,
+    "metadata_only": true
+  },
+  "remaining_gates": {
+    "installed_engine_environment_verified": false,
+    "installed_wheel_source_equivalence_verified": false,
+    "native_cuda_libraries_loaded": false,
+    "local_model_bytes_verified": false,
+    "gpu_execution_verified": false,
+    "performance_claims_allowed": false
+  },
+  "initial_attempts": [
+    {
+      "head_sha": "bf820f017b44999156b2b7f261c68b5eebfb6ae4",
+      "run_id": 47061257217,
+      "conclusion": "failure",
+      "reasons": [
+        "Generic uv GNU/Linux target defaulted to a manylinux floor below the SGLang wheel requirement.",
+        "Upstream non-Python directory alias was rejected by the strict source scan."
+      ],
+      "retained_evidence": "initial-blockers/"
+    },
+    {
+      "head_sha": "ee7f3ea26ee71e0583670888ce4c498f2aa60bd3",
+      "run_id": 47062111510,
+      "conclusion": "failure",
+      "dependency_resolution": "success",
+      "reason": "Hosted checkout left core.sparseCheckoutCone unset; the provenance check now reads the documented false default explicitly."
+    }
+  ],
+  "file_sha256": {
+    "artifacts/phase1-inventories-47062454305-1.zip": "7b3138c4c390c23b85e7082fa19d849f09c5f2d57549184b72296d8bbca0db34",
+    "initial-blockers/directory-alias-verification.json": "968e9c26e516cd223500cd9c21443ef3f3593441e4099f4060a0ca79603b7be5",
+    "initial-blockers/generic-linux-resolution.json": "9217779ac45654311b8c3609b8d9ba3f482c674a6077375df259fa8e4f07e080",
+    "initial-blockers/generic-linux-resolver.log": "d0dc8426b81bed2ee3fc31b9816301aa4410b0d70b1b58cf0c05b7f98388bad2",
+    "model/collection.json": "cd2a52a0fd95675fbb24c012d7b3bc4018d83177b85db85e9ecfc6ae2b711bc6",
+    "model/inventory.json": "4727dc55c8ed81362e98cc02ee31a6675591542ee4a8f70711b6098e5e212ada",
+    "python312/profile.json": "29f87724d77de484047bb7ff1331ec62de863bc442b63e1d5f2075e94c01fde4",
+    "python312/requirements.in": "fe5acd650e7417098ab5d5b9049024e7be2b7db77acb5c216a75212580f5b71a",
+    "python312/requirements.lock": "14f77d13b5a8ae3e5652a099733547f8517951ed86dbd5abf6453019bc4635b0",
+    "python312/resolution.json": "be867bf60238df151af3df099f3e32f820ae1f3638288596783bca2c60217a12",
+    "python312/resolver.log": "8db627d19e65b7681d4d8e6fe3d5c261b47c11592ce7fbfd8f909acf05b30ac0",
+    "source/checkout-provenance.json": "e15e449c58a47305d0e4ab75d483827a70e3e8f4b46a8076189094503934252f",
+    "source/collection.json": "a25eded92c153c0a14ad546a30aad3501edaf827f60207ff0ca8b7555a6ad60b",
+    "source/verification-summary.json": "fd5a008b7fd8a4abca226d0d71bdb24503815b64d0de7beade86b8fe800aafd4"
+  },
+  "provenance_boundary": "Copied bytes from the identified Actions artifacts and reviewed summaries; not an independent signature or a GPU execution attestation."
+}
