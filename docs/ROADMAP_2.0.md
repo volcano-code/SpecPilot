@@ -99,7 +99,7 @@ Do not describe upstream functionality as original SpecPilot work.
 - Gate: correctness, microbenchmark and end-to-end paired evidence.
 
 ### M7 — Deployable serving platform (Weeks 7–8)
-- Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Dev8 adds private key generation, separate admin/generation roles, scoped tenant status, bounded key rotation by restart, tenant quotas and rate limits. External TLS deployment, rotating telemetry, deployment packaging and the soak gate remain pending. Service dependencies remain isolated from the immutable engine installation.
+- Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Dev8 adds private key generation, separate admin/generation roles, scoped tenant status, bounded key rotation by restart, tenant quotas and rate limits. Dev9 adds [service operations](SERVICE_OPERATIONS.md): admin-only metrics, bounded operational log rotation, managed restart state and a hardened Linux image with actual hosted Docker acceptance. External TLS/monitoring deployment and the two-hour soak gate remain pending. Service dependencies remain isolated from the immutable engine installation.
 - SGLang OpenAI-compatible API plus SpecPilot gateway/control plane.
 - Authentication, tenant quotas, rate limits, deadlines, cancellation, health/readiness, config versioning and rollback.
 - Prometheus, Grafana, structured logs and OpenTelemetry.
@@ -125,7 +125,7 @@ Correctness/lifecycle gates; bounded queues; reproducible deployment and rollbac
 
 Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achieved results. Do not hide negative outcomes.
 
-The next independent cloud service increment is authenticated tenant admission
-and per-tenant limits, followed by deployment/telemetry integration and a measured
-CPU fault/soak protocol. Single FIFO queue tests do not establish cross-tenant
-fairness or production request capacity.
+The next independent cloud increment is a real reverse-proxy/monitoring deployment
+and a measured two-hour fault/soak protocol, followed by workload/experiment
+integration. Bounded CPU failure cycles and Docker restart tests do not establish
+model throughput, production capacity or GPU resource isolation.

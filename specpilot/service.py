@@ -24,6 +24,8 @@ from .phase1_http import ObservationRecordingError, Phase1HTTPError, _endpoint
 from .rounds import strict_json_loads
 from .service_backend import DownstreamDisconnected
 from .service_access import AccessConfig, AuthenticationError, Authenticator
+from .service_logs import OperationalLogConfig, OperationalLogError, RotatingOperationalLog
+from .service_metrics import CONTENT_TYPE, ServiceMetrics
 
 
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
@@ -59,6 +61,7 @@ class ServiceConfig:
     journal_max_bytes: int = 67108864
     journal_max_requests: int = 100000
     access: AccessConfig | None = None
+    operational_log: OperationalLogConfig | None = None
 
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version != 1:
@@ -89,6 +92,10 @@ class ServiceConfig:
                              "max_request_bytes", "max_output_tokens"):
                     if getattr(tenant, name) > getattr(self, name):
                         raise ValueError("Tenant limits cannot exceed the gateway limits")
+        if isinstance(self.operational_log, dict):
+            object.__setattr__(self, "operational_log", OperationalLogConfig.from_dict(self.operational_log))
+        if self.operational_log is not None and not isinstance(self.operational_log, OperationalLogConfig):
+            raise ValueError("operational_log must be a supported logging configuration")
 
     @classmethod
     def from_dict(cls, value):
@@ -97,6 +104,8 @@ class ServiceConfig:
             raise ValueError("Service configuration has unknown or missing fields")
         if "access" in value and not isinstance(value["access"], dict):
             raise ValueError("Explicit service access must be a configuration object")
+        if "operational_log" in value and not isinstance(value["operational_log"], dict):
+            raise ValueError("Explicit operational logging must be a configuration object")
         return cls(**value)
 
     def as_dict(self):
@@ -105,6 +114,10 @@ class ServiceConfig:
             value.pop("access")
         else:
             value["access"] = self.access.as_dict()
+        if self.operational_log is None:
+            value.pop("operational_log")
+        else:
+            value["operational_log"] = self.operational_log.as_dict()
         return value
 
     def summary(self):
@@ -169,6 +182,7 @@ class _RequestState:
     interrupted_cleanup: bool = False
     tenant: object = None
     retry_after_s: int | None = None
+    started: float = 0.0
 
 
 class _RequestEvents:
@@ -198,6 +212,9 @@ class Gateway:
                                   tenant_limits=limits if self._auth else None)
         self.run_id = uuid.uuid4().hex
         self._journal = self._client = None
+        self._operational = None
+        self._operational_report = None
+        self._metrics = ServiceMetrics(tuple(p.tenant_id for p in policies))
         self._started = self._closing = self._closed = False
         self._fatal = None
         self._failure_event = asyncio.Event()
@@ -205,7 +222,8 @@ class Gateway:
         self._owners = set()
         self._counters = Counter({name: 0 for name in _COUNTERS})
         self._access_counters = Counter(authentication_failed=0, authorization_failed=0,
-                                        authenticated_generation=0, authenticated_status=0)
+                                        authenticated_generation=0, authenticated_status=0,
+                                        authenticated_metrics=0)
         if self._auth:
             self._counters.update(tenant_capacity=0, rate_limited=0)
         self._tenant_counters = {p.tenant_id: Counter(self._counters) for p in policies}
@@ -226,7 +244,17 @@ class Gateway:
         if self._auth:
             result["access"] = {"mode": "bearer", "counters": dict(self._access_counters)}
             result["tenant_counters"] = {key: dict(value) for key, value in self._tenant_counters.items()}
+        if self._operational is not None:
+            result["operational_log"] = self._operational_report or self._operational.snapshot()
         return result
+
+    def _log(self, kind, **fields):
+        if self._operational is None:
+            return
+        try:
+            self._operational.emit(kind, **fields)
+        except OperationalLogError:
+            self._fail("operational_log_write_failed")
 
     def _tenant_status(self, tenant):
         full = self.status()
@@ -261,7 +289,14 @@ class Gateway:
                     max_bytes=self.config.journal_max_bytes,
                     max_requests=self.config.journal_max_requests)
                 self._client = client
+                if self.config.operational_log is not None:
+                    self._operational = RotatingOperationalLog(
+                        self.output_dir / "operational", self.config.operational_log,
+                        tenant_ids=tuple(self._tenant_counters))
                 self._started = True
+                self._log("service_started")
+                if self._fatal:
+                    raise OperationalLogError("Gateway operational logging could not start")
                 write_json(self.output_dir / "run.json", {
                     **self.status(), "specpilot_version": __version__,
                     "config": self.config.summary(), "capture_complete": False,
@@ -270,6 +305,11 @@ class Gateway:
                 await client.aclose()
                 if self._journal is not None:
                     self._journal.close(completed=False)
+                if self._operational is not None:
+                    try:
+                        self._operational.close()
+                    except OperationalLogError:
+                        pass
                 self._fatal = "service_initialization_failed"
                 self._closed = True
                 raise
@@ -319,6 +359,7 @@ class Gateway:
                 return self._report or self.status()
             self._closing = True
             self.gate.stop()
+            self._log("service_draining")
             owners = self._owners - {asyncio.current_task()}
             if owners:
                 _, pending = await asyncio.wait(owners, timeout=self.config.shutdown_timeout_s)
@@ -341,6 +382,15 @@ class Gateway:
                     write_json(self.output_dir / "observations.json", observation)
                 except Exception:
                     self._fail("observation_close_failed")
+            if self._operational is not None:
+                self._log("service_failed", failure=self._fatal) if self._fatal else self._log("service_closed")
+                try:
+                    self._operational_report = self._operational.close()
+                    if self._operational_report.get("passed") is not True:
+                        self._fail("operational_log_close_failed")
+                except OperationalLogError:
+                    self._fail("operational_log_close_failed")
+            clean = clean and self._fatal is None
             self._closed = True
             self._report = {**self.status(), "specpilot_version": __version__,
                 "config": self.config.summary(), "observation_directory": "observations",
@@ -388,6 +438,32 @@ class Gateway:
             raise ValueError("Gateway supports HTTP and lifespan only")
         started = asyncio.get_running_loop().time()
         path, method = scope.get("path", ""), scope.get("method", "")
+        if path == "/metrics" and method == "GET":
+            if self._auth:
+                principal = await self._authenticate(scope, send)
+                if principal is None:
+                    return
+                if principal.role != "admin":
+                    self._access_counters["authorization_failed"] += 1
+                    try:
+                        async with asyncio.timeout(0.25):
+                            await self._json_response(send, 403, {"error": {"code": "forbidden"}})
+                    except (OSError, TimeoutError):
+                        pass
+                    return
+                self._access_counters["authenticated_metrics"] += 1
+            try:
+                body = self._metrics.render(self.status())
+            except (TypeError, ValueError, OverflowError):
+                self._fail("metrics_recording_failed")
+                await self._json_response(send, 503, {"error": {"code": "metrics_unavailable"}})
+                return
+            await send({"type": "http.response.start", "status": 200, "headers": [
+                (b"content-type", CONTENT_TYPE.encode("ascii")),
+                (b"content-length", str(len(body)).encode("ascii")),
+                (b"cache-control", b"no-store")]})
+            await send({"type": "http.response.body", "body": body, "more_body": False})
+            return
         if method == "GET" and path in {"/healthz", "/readyz", "/status"}:
             principal = None
             if path == "/status" and self._auth:
@@ -604,7 +680,7 @@ class Gateway:
         started = loop.time() if started is None else started
         state = _RequestState(uuid.uuid4().hex,
                               started + (tenant.request_timeout_s if tenant else self.config.request_timeout_s),
-                              tenant=tenant)
+                              tenant=tenant, started=started)
         owner = asyncio.current_task()
         self._owners.add(owner)
         self._count("requests_seen", state)
@@ -723,7 +799,20 @@ class Gateway:
                     pass
             if state.ticket is not None and cleanup_complete:
                 self.gate.release(state.ticket)
-            self._count("requests_completed" if outcome == "completed" and not state.recording_failed else "requests_failed", state)
+            # An already delivered response cannot be retracted, but an audit
+            # recording failure makes the managed request fail. Keep counters,
+            # histograms and operational terminal summaries consistent.
+            if state.recording_failed:
+                outcome = "internal_error"
+            self._count("requests_completed" if outcome == "completed" else "requests_failed", state)
+            elapsed = max(0.0, asyncio.get_running_loop().time() - state.started)
+            try:
+                self._metrics.observe_request(outcome, elapsed,
+                    tenant_id=state.tenant.tenant_id if state.tenant else None)
+            except (TypeError, ValueError, OverflowError):
+                self._fail("metrics_recording_failed")
+            self._log("request_finished", request_id=state.request_id, outcome=outcome,
+                      elapsed_s=elapsed, tenant_id=state.tenant.tenant_id if state.tenant else None)
             self._owners.discard(owner)
 
 
@@ -739,7 +828,7 @@ def run_service(config_path, output_dir, *, host="127.0.0.1", port=18080):
     """Run one loopback ASGI worker in the separate optional service environment."""
     if host != "127.0.0.1" or type(port) is not int or not 1 <= port <= 65535:
         raise ValueError("Service listener must be 127.0.0.1 with a valid port")
-    config = load_service_config(config_path)
+    config = config_path if isinstance(config_path, ServiceConfig) else load_service_config(config_path)
     try:
         import uvicorn
         import httpx  # noqa: F401 -- check extras before creating evidence paths

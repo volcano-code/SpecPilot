@@ -93,6 +93,11 @@ jobs:
         run: |
           python scripts/validate_tenancy.py \
             --output-dir "$SPECPILOT_CI_ROOT/tenancy"
+      - name: Retain metrics, log retention and repeated-fault recovery evidence
+        if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
+        run: |
+          python scripts/validate_service_operations.py \
+            --output-dir "$SPECPILOT_CI_ROOT/service-operations"
       - name: Cloud preparation and blocked-host contracts
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: |
@@ -153,6 +158,9 @@ jobs:
           tenant isolation, bounded capacity, rate limits, per-tenant deadlines,
           cancellation and key rotation. Ephemeral credentials are deleted outside
           the artifact tree; retained files are scanned for keys and verifiers.
+          The service-operations directory adds measured repeated-fault recovery,
+          admin-only Prometheus metrics, operational log rotation and intact audit
+          replay. It is a bounded CPU fixture, not the two-hour soak acceptance.
 
           No SGLang installation, model download, CUDA execution, GPU compatibility,
           real-model throughput measurement, or production-readiness certification is performed.

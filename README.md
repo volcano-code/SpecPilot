@@ -6,7 +6,7 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev8**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev9**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
 
 The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Its dev5 software baseline passed 721 tests on each of Python 3.11 and 3.12. Real SM120 model execution remains pending.
 
@@ -15,6 +15,8 @@ The dev6 [client runtime observability increment](docs/RUNTIME_OBSERVABILITY.md)
 The dev7 [ASGI gateway](docs/SERVICE_GATEWAY.md) serves a defined OpenAI-compatible text-stream subset through one configured loopback backend. It adds bounded active/queued requests, FIFO admission, a shared body/queue/upstream/downstream deadline, backpressure, disconnect cancellation and finite shutdown. Gateway observation schema 2 separates admission, backend attempts and downstream completion. CPU CI starts real Uvicorn processes and HTTP fixtures to exercise overload, timeout, disconnect, malformed streams and SIGTERM. GPU-side cancellation and engine capacity remain unverified.
 
 The dev8 [tenant access layer](docs/SERVICE_TENANCY.md) adds opt-in bearer keys, separate admin/generation roles, scoped status, atomic global/per-tenant capacity and request-credit rate limits. An eligible tenant can use free capacity while another tenant is at its own active limit. Body/output/time limits, overlapping rotation keys and schema 3 per-tenant observations are covered by real HTTP fixtures. The default local profile remains explicit; distributed quotas, external TLS deployment and engine resource isolation remain pending.
+
+The dev9 [service operations increment](docs/SERVICE_OPERATIONS.md) adds admin-only Prometheus metrics, rotating body-free operational logs, private managed restart state and a Linux container deployment. Global/tenant telemetry is bounded; operational log rotation preserves the complete audit journal. CPU fixtures check repeated fault recovery, while a dedicated hosted Docker workflow builds and exercises the actual image, including hardening, shutdown and restart preservation. A two-hour soak and external TLS/monitoring deployment remain pending.
 
 | Area | Implemented scope |
 | --- | --- |
@@ -29,6 +31,7 @@ The dev8 [tenant access layer](docs/SERVICE_TENANCY.md) adds opt-in bearer keys,
 | Client runtime observability | Bounded request/attempt journals, explicit no-attempt queue expiry, partial failure retention, strict replay, client latency distributions and server-reported usage coverage; no engine-phase inference |
 | Service admission | Single-process loopback ASGI text gateway, FIFO capacity bounds, one request deadline, backpressure, cancellation cleanup and service observation v2; explicit API subset |
 | Tenant controls | Bearer key verification, scoped tenant/admin status, atomic tenant/global admission, request-credit buckets and per-tenant limits; authenticated observation v3 |
+| Service operations | Admin metrics, bounded operational logs, exclusive managed state, fresh audit directory on restart, nonroot/read-only Linux container and actual Docker acceptance |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
@@ -55,6 +58,7 @@ python scripts/validate_phase1_runtime.py --output-dir ci-results/phase1-runtime
 python scripts/validate_observability.py --output-dir ci-results/observability-local
 python scripts/validate_service.py --output-dir ci-results/service-local
 python scripts/validate_tenancy.py --output-dir ci-results/tenancy-local
+python scripts/validate_service_operations.py --output-dir ci-results/service-operations-local
 python scripts/validate_package.py
 ```
 
@@ -82,6 +86,7 @@ The two Phase 1 manifests are candidate identity contracts. The modern adapter c
 - [Client runtime observations and independent replay](docs/RUNTIME_OBSERVABILITY.md)
 - [ASGI gateway, request bounds and cancellation](docs/SERVICE_GATEWAY.md)
 - [Tenant keys, scoped status and quota accounting](docs/SERVICE_TENANCY.md)
+- [Metrics, operational logs and container deployment](docs/SERVICE_OPERATIONS.md)
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
 - [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)

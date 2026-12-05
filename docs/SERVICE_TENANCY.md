@@ -21,6 +21,7 @@ tenant. Configuration files have a 256 KiB limit.
 | --- | --- | --- |
 | `GET /healthz`, `GET /readyz` | Minimal public response | Same minimal public response, without capacity or tenant data |
 | `GET /status` | Gateway status | Tenant key: own counters/limits only; admin key: complete gateway status |
+| `GET /metrics` (dev9) | Loopback operational metrics | Admin key only; tenant keys receive 403 |
 | `POST /v1/chat/completions` | Existing anonymous profile | Tenant key required; an admin key cannot generate |
 
 Only one `Authorization: Bearer <key>` header is accepted. Header names and the

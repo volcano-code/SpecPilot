@@ -99,6 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--output-dir", required=True, help="New directory for service evidence")
     serve.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1",))
     serve.add_argument("--port", type=int, default=18080)
+    managed = service_commands.add_parser("managed", help="Run the authenticated Linux service with private persistent state")
+    managed.add_argument("--config", required=True)
+    managed.add_argument("--state-dir", required=True, help="Owned private directory; each start preserves a new run")
+    managed.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1",))
+    managed.add_argument("--port", type=int, default=18080)
 
     compatibility = commands.add_parser(
         "compatibility", help="Validate pinned candidate profiles and inspect runtime metadata without GPU imports")
@@ -414,6 +419,9 @@ def _run(args: argparse.Namespace) -> int:
             result = validate_service_config(args.config)
             _emit_service_validation(result, args.output, args.config)
             return 0 if result.get("passed") is True else 1
+        if args.service_command == "managed":
+            from .service_managed import run_managed
+            return run_managed(args.config, args.state_dir, host=args.host, port=args.port)
         from .service import run_service
         result = run_service(args.config, args.output_dir, host=args.host, port=args.port)
         return 0 if result is None else result
