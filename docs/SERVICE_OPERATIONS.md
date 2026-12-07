@@ -54,8 +54,9 @@ scrape_configs:
 ```
 
 The credential file contains only the generated admin token, not the JSON key
-file, and is readable only by the Prometheus operator/process. Dev9 does not
-deploy Prometheus, Grafana or an external TLS endpoint.
+file, and is readable only by the Prometheus operator/process. The dev10
+[stack guide](SERVICE_STACK.md) supplies the actual Prometheus/Grafana and TLS
+proxy deployment; this guide documents their underlying gateway contracts.
 
 ```promql
 rate(specpilot_service_requests_completed_total[5m])
@@ -153,14 +154,14 @@ with os.fdopen(fd, 'w') as out:
 PY
 
 python -m specpilot service validate --config "$SPECPILOT_SERVICE_DIR/config/service.json"
-docker build -t specpilot-service:0.6.0.dev9 .
+docker build -t specpilot-service:0.6.0.dev10 .
 docker run -d --name specpilot-service \
   --network host --user "$(id -u):$(id -g)" \
   --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   --cap-drop ALL --security-opt no-new-privileges:true \
   --mount "type=bind,src=$SPECPILOT_SERVICE_DIR/config,dst=/config,readonly" \
   --mount "type=bind,src=$SPECPILOT_SERVICE_DIR/state,dst=/state" \
-  specpilot-service:0.6.0.dev9
+  specpilot-service:0.6.0.dev10
 
 curl --fail http://127.0.0.1:18080/readyz
 docker stop --time 15 specpilot-service
@@ -198,10 +199,11 @@ Secret configuration remains outside retained artifacts, which are scanned for
 credential canaries. CPU and deployment artifacts expire after 14 days; reviewed
 source/docs and PR summaries remain in Git.
 
-Pending gates: measured two-hour soak, reverse-proxy/TLS integration, deployed
-Prometheus/Grafana, engine/model health integration, GPU cancellation and memory
-release, real model workloads and performance comparisons. Production readiness
-is not established by this increment.
+Dev10 extends this with actual [TLS/monitoring integration](SERVICE_STACK.md).
+Pending gates: measured two-hour soak, public certificate operations and alert
+notification routing, engine/model health integration, GPU cancellation and
+memory release, real model workloads and performance comparisons. Production
+readiness is not established by these bounded increments.
 
 ## Protocol references
 

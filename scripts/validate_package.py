@@ -90,6 +90,7 @@ def main() -> int:
                 ["-m", "specpilot", "observe", "replay", "--help"],
                 ["-m", "specpilot", "service", "serve", "--help"],
                 ["-m", "specpilot", "service", "managed", "--help"],
+                ["-m", "specpilot", "service", "bundle", "--help"],
                 ["-m", "specpilot", "service", "keygen", "--help"],
                 ["-m", "specpilot", "service", "validate", "--config",
                  str(ROOT / "configs/service_local.json")],
@@ -106,6 +107,7 @@ def main() -> int:
                  "from specpilot import observability; "
                  "from specpilot import admission, service, service_backend, service_access; "
                  "from specpilot import service_managed, service_metrics, service_logs; "
+                 "from specpilot import service_stack, service_monitoring; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
                  "'observability_module':observability.__file__, "
@@ -124,7 +126,8 @@ def main() -> int:
                  "service.validate_service_config, service_backend.relay_chat, "
                  "service_access.Authenticator, service_access.create_service_key, "
                  "service_managed.run_managed, service_metrics.ServiceMetrics, "
-                 "service_logs.RotatingOperationalLog])}))"],
+                 "service_logs.RotatingOperationalLog, service_stack.prepare_stack, "
+                 "service_monitoring.monitoring_files])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,

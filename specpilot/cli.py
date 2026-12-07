@@ -104,6 +104,21 @@ def build_parser() -> argparse.ArgumentParser:
     managed.add_argument("--state-dir", required=True, help="Owned private directory; each start preserves a new run")
     managed.add_argument("--host", default="127.0.0.1", choices=("127.0.0.1",))
     managed.add_argument("--port", type=int, default=18080)
+    bundle = service_commands.add_parser("bundle", help="Prepare a private TLS and monitoring deployment; does not start containers")
+    bundle.add_argument("--config", required=True)
+    bundle.add_argument("--output-dir", required=True, help="New private deployment directory")
+    bundle.add_argument("--tls-cert", required=True, help="PEM server certificate chain")
+    bundle.add_argument("--tls-key", required=True, help="Matching unencrypted PEM private key")
+    bundle.add_argument("--admin-key-file", required=True, help="Existing keygen JSON for a configured admin key")
+    bundle.add_argument("--grafana-password-file", required=True, help="Private file containing the dashboard admin password")
+    for component in ("service", "proxy", "prometheus", "grafana"):
+        bundle.add_argument("--" + component + "-image", required=True, help="Immutable image digest or local image ID")
+    bundle.add_argument("--https-host", default="127.0.0.1")
+    bundle.add_argument("--https-port", type=int, default=18443)
+    bundle.add_argument("--prometheus-port", type=int, default=19090)
+    bundle.add_argument("--grafana-port", type=int, default=13000)
+    bundle.add_argument("--uid", type=int, help="Nonroot container uid; defaults to the caller")
+    bundle.add_argument("--gid", type=int, help="Container gid; defaults to the caller")
 
     compatibility = commands.add_parser(
         "compatibility", help="Validate pinned candidate profiles and inspect runtime metadata without GPU imports")
@@ -422,6 +437,18 @@ def _run(args: argparse.Namespace) -> int:
         if args.service_command == "managed":
             from .service_managed import run_managed
             return run_managed(args.config, args.state_dir, host=args.host, port=args.port)
+        if args.service_command == "bundle":
+            from .service_stack import prepare_stack
+            result = prepare_stack(args.config, args.output_dir,
+                tls_cert=args.tls_cert, tls_key=args.tls_key,
+                admin_key_file=args.admin_key_file, grafana_password_file=args.grafana_password_file,
+                images={component: getattr(args, component + "_image")
+                        for component in ("service", "proxy", "prometheus", "grafana")},
+                https_host=args.https_host, https_port=args.https_port,
+                prometheus_port=args.prometheus_port, grafana_port=args.grafana_port,
+                uid=args.uid, gid=args.gid)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0 if result.get("passed") is True else 1
         from .service import run_service
         result = run_service(args.config, args.output_dir, host=args.host, port=args.port)
         return 0 if result is None else result

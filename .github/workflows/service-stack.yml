@@ -1,0 +1,96 @@
+name: Service TLS and monitoring acceptance
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: service-stack-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  stack:
+    name: Linux CPU TLS Prometheus Grafana
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SPECPILOT_CI_ROOT: ci-results/service-stack
+      SPECPILOT_STACK_ARTIFACT: service-stack-${{ github.run_id }}-${{ github.run_attempt }}
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate evidence boundaries and monitoring rules structurally
+        run: |
+          python -m unittest tests.test_service_stack_acceptance tests.test_service_stack tests.test_service_monitoring -v
+      - name: Build and exercise the actual TLS monitoring stack
+        id: acceptance
+        run: |
+          python scripts/validate_service_stack.py \
+            --output-dir "$SPECPILOT_CI_ROOT" --fault-cycles 3
+      - name: Verify the completed privacy scan and artifact hashes
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_service_stack.py \
+            --verify-artifacts "$SPECPILOT_CI_ROOT"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain sanitized evidence for this execution
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SPECPILOT_STACK_ARTIFACT }}
+          path: ${{ env.SPECPILOT_CI_ROOT }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe the observed integration scope
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Service TLS and monitoring acceptance
+          This CPU job builds the actual service container and starts an owned
+          Docker Compose project with actual Nginx, Prometheus and Grafana images.
+          Official release tags are resolved to observed registry digests and
+          the image, source, package and runtime identities are retained.
+
+          An ephemeral local CA signs the TLS leaf certificate. The client checks
+          both the chain and hostname, rejects a different CA and hostname, then
+          exercises bearer roles, body limits, streaming before backend release,
+          a deadline during an incomplete upload, held-stream deadlines, malformed
+          partial streams, disconnect cancellation and capacity recovery.
+          TLS negotiation and HTTP-header limits are separate from the gateway
+          request clock. The short repeated protocol records its measured duration.
+
+          The real Prometheus image runs promtool rule/configuration checks and
+          synthetic alert/rate/histogram rule tests. Its authenticated target and
+          instant-query APIs must agree with observed service counters. Stopping
+          and restarting the service must fire and resolve the actual scrape alert.
+          Authenticated Grafana APIs must expose the provisioned dashboard and
+          datasource and query the same Prometheus backend; anonymous dashboard
+          access must fail. Alert notification delivery is not part of this gate.
+
+          Only scanned reports, body-free captures, bounded operational logs,
+          public provisioning and identities can be uploaded. Private TLS keys,
+          credentials, verifier-bearing configuration and raw container output are
+          ephemeral. An independent manifest check gates the 14-day artifact.
+          Log collection failures do not bypass teardown of the owned project.
+
+          This is functional integration with a synthetic loopback HTTP/SSE
+          upstream, not a two-hour soak or a public TLS deployment. It performs
+          no model download, SGLang installation, GPU execution, throughput
+          qualification or production certification. A longer measured soak
+          remains a separate gate. A failed integration remains a failed job
+          even when sanitized failure evidence can be retained.
+          TEXT
