@@ -89,12 +89,12 @@ Build the service image from the reviewed checkout. Resolve explicit third-party
 tags to registry-observed immutable identities before bundle creation:
 
 ```bash
-docker build -t specpilot-service:0.6.0.dev10 .
+docker build -t specpilot-service:0.6.0.dev11 .
 docker pull nginx:1.30.8
 docker pull prom/prometheus:v3.16.0
 docker pull grafana/grafana:13.3.2
 
-export SPECPILOT_SERVICE_IMAGE=$(docker image inspect --format '{{.Id}}' specpilot-service:0.6.0.dev10)
+export SPECPILOT_SERVICE_IMAGE=$(docker image inspect --format '{{.Id}}' specpilot-service:0.6.0.dev11)
 export SPECPILOT_PROXY_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' nginx:1.30.8)
 export SPECPILOT_PROMETHEUS_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' prom/prometheus:v3.16.0)
 export SPECPILOT_GRAFANA_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' grafana/grafana:13.3.2)
@@ -225,10 +225,12 @@ evidence. Credential/content-canary scanning and a separate hash-manifest check
 gate the upload. An acceptance failure remains a failed job even if sanitized
 failure diagnostics can be retained. Artifact retention is 14 days.
 
-This bounded run is separate from the measured two-hour soak. Public domain/TLS
-operations, certificate renewal, notification routing, long-duration disk and
-memory behavior, engine/model readiness, GPU cancellation/resource release and
-real workload performance remain further gates.
+This bounded run is separate from the dev11 [measured two-hour soak](SERVICE_SOAK.md),
+which adds sustained work, periodic faults/restarts, per-lifetime resource checks
+and finite evidence budgets. Public domain/TLS operations, certificate renewal,
+notification routing, behavior beyond the measured envelope, engine/model
+readiness, GPU cancellation/resource release and real workload performance
+remain further gates.
 
 ## Primary references
 

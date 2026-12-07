@@ -99,7 +99,8 @@ Do not describe upstream functionality as original SpecPilot work.
 - Gate: correctness, microbenchmark and end-to-end paired evidence.
 
 ### M7 — Deployable serving platform (Weeks 7–8)
-- Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Dev8 adds private key generation, separate admin/generation roles, scoped tenant status, bounded key rotation by restart, tenant quotas and rate limits. Dev9 adds [service operations](SERVICE_OPERATIONS.md): admin-only metrics, bounded operational log rotation, managed restart state and a hardened Linux image with actual hosted Docker acceptance. Dev10 adds the [TLS/monitoring deployment](SERVICE_STACK.md): a reusable private Compose bundle, real streaming proxy, authenticated scrapes, provisioned Grafana queries and observed alert firing/recovery. The measured two-hour soak, public certificate operations and notification routing remain pending. Service dependencies remain isolated from the immutable engine installation.
+- Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Dev8 adds private key generation, separate admin/generation roles, scoped tenant status, bounded key rotation by restart, tenant quotas and rate limits. Dev9 adds [service operations](SERVICE_OPERATIONS.md): admin-only metrics, bounded operational log rotation, managed restart state and a hardened Linux image with actual hosted Docker acceptance. Dev10 adds the [TLS/monitoring deployment](SERVICE_STACK.md): a reusable private Compose bundle, real streaming proxy, authenticated scrapes, provisioned Grafana queries and observed alert firing/recovery. The bounded dev10 run leaves the sustained-duration gate to a separate execution.
+- Dev11 adds [measured sustained-operation acceptance](SERVICE_SOAK.md): a three-minute PR rehearsal and a separately executed two-hour profile, recurring verified TLS work, stream faults, expected restarts, per-process-lifetime resource analysis and bounded replayable evidence. Only a full successful execution qualifies the duration gate; a rehearsal or the existence of the workflow does not. Public certificate operations and notification routing remain pending. Service dependencies remain isolated from the immutable engine installation.
 - SGLang OpenAI-compatible API plus SpecPilot gateway/control plane.
 - Authentication, tenant quotas, rate limits, deadlines, cancellation, health/readiness, config versioning and rollback.
 - Prometheus, Grafana, structured logs and OpenTelemetry.
@@ -125,8 +126,9 @@ Correctness/lifecycle gates; bounded queues; reproducible deployment and rollbac
 
 Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achieved results. Do not hide negative outcomes.
 
-The next independent cloud increment is the measured two-hour fault/soak protocol
-against the integrated deployment, with bounded evidence/storage and explicit
-resource-growth checks, followed by workload/experiment integration. Bounded CPU
-failure cycles and TLS/monitoring deployment tests do not establish model
-throughput, production capacity or GPU resource isolation.
+The current independent cloud gate is execution of the dev11 two-hour protocol
+against the exact reviewed source tree. After it passes, the next increment is
+representative workload/experiment integration with complete request accounting,
+replayable arrival plans and service-level outcome comparisons. CPU service
+acceptance does not establish model throughput, production capacity or GPU
+resource isolation.

@@ -107,7 +107,7 @@ def main() -> int:
                  "from specpilot import observability; "
                  "from specpilot import admission, service, service_backend, service_access; "
                  "from specpilot import service_managed, service_metrics, service_logs; "
-                 "from specpilot import service_stack, service_monitoring; "
+                 "from specpilot import service_stack, service_monitoring, service_soak; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
                  "'observability_module':observability.__file__, "
@@ -127,7 +127,7 @@ def main() -> int:
                  "service_access.Authenticator, service_access.create_service_key, "
                  "service_managed.run_managed, service_metrics.ServiceMetrics, "
                  "service_logs.RotatingOperationalLog, service_stack.prepare_stack, "
-                 "service_monitoring.monitoring_files])}))"],
+                 "service_monitoring.monitoring_files, service_soak.evaluate_soak])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,
