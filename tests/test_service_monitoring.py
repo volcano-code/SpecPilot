@@ -185,14 +185,17 @@ def promtool_rule_fixture():
             {"expr": "specpilot_service:tenant_requests_completed:rate2m", "eval_time": "3m",
              "exp_samples": [_sample("specpilot_service:tenant_requests_completed:rate2m", 1, 'tenant_id="alpha"'),
                              _sample("specpilot_service:tenant_requests_completed:rate2m", 1, 'tenant_id="beta"')]},
-            {"expr": "specpilot_service:request_duration_seconds:p95_2m", "eval_time": "3m",
-             "exp_samples": [_sample("specpilot_service:request_duration_seconds:p95_2m", 1.5, 'outcome="completed"'),
-                             _sample("specpilot_service:request_duration_seconds:p95_2m", 4.85, 'outcome="timeout"')]},
-            {"expr": "specpilot_service:tenant_request_duration_seconds:p95_2m", "eval_time": "3m",
-             "exp_samples": [_sample("specpilot_service:tenant_request_duration_seconds:p95_2m", 1.75,
-                                     'outcome="completed",tenant_id="alpha"'),
-                             _sample("specpilot_service:tenant_request_duration_seconds:p95_2m", 0.95,
-                                     'outcome="completed",tenant_id="beta"')]},
+            # Histogram interpolation can differ by a few floating-point ULPs.
+            # Normalize only test comparisons to integer nanoseconds (at most
+            # half a nanosecond of rounding); shipped recordings stay unchanged.
+            # Hand-derived seconds are 1.5, 4.85, 1.75 and 0.95. PromQL arithmetic
+            # drops the metric name, so expected labels deliberately omit it.
+            {"expr": "round(specpilot_service:request_duration_seconds:p95_2m * 1e9)", "eval_time": "3m",
+             "exp_samples": [_sample("", 1_500_000_000, 'outcome="completed"'),
+                             _sample("", 4_850_000_000, 'outcome="timeout"')]},
+            {"expr": "round(specpilot_service:tenant_request_duration_seconds:p95_2m * 1e9)", "eval_time": "3m",
+             "exp_samples": [_sample("", 1_750_000_000, 'outcome="completed",tenant_id="alpha"'),
+                             _sample("", 950_000_000, 'outcome="completed",tenant_id="beta"')]},
         ],
     })
     return {"rule_files": ["rules.yml"], "evaluation_interval": "5s", "fuzzy_compare": True,
@@ -391,9 +394,13 @@ class ServiceMonitoringTests(unittest.TestCase):
         self.assertEqual(clear, firing)
         expressions = [case for test in fixture["tests"] for case in test.get("promql_expr_test", [])]
         self.assertTrue(any("tenant_request_duration_seconds:p95" in case["expr"] for case in expressions))
-        expected_percentiles = [sample["value"] for case in expressions if ":p95" in case["expr"]
-                                for sample in case["exp_samples"]]
-        self.assertEqual(expected_percentiles, [1.5, 4.85, 1.75, 0.95])
+        percentile_cases = [case for case in expressions if ":p95" in case["expr"]]
+        for case in percentile_cases:
+            self.assertTrue(case["expr"].startswith("round("))
+            self.assertTrue(case["expr"].endswith(" * 1e9)"))
+            self.assertTrue(all(sample["labels"].startswith("{") for sample in case["exp_samples"]))
+        expected_nanoseconds = [sample["value"] for case in percentile_cases for sample in case["exp_samples"]]
+        self.assertEqual(expected_nanoseconds, [1_500_000_000, 4_850_000_000, 1_750_000_000, 950_000_000])
 
 
 if __name__ == "__main__":
