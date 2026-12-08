@@ -89,12 +89,12 @@ Build the service image from the reviewed checkout. Resolve explicit third-party
 tags to registry-observed immutable identities before bundle creation:
 
 ```bash
-docker build -t specpilot-service:0.6.0.dev11 .
+docker build -t specpilot-service:0.6.0.dev12 .
 docker pull nginx:1.30.8
 docker pull prom/prometheus:v3.16.0
 docker pull grafana/grafana:13.3.2
 
-export SPECPILOT_SERVICE_IMAGE=$(docker image inspect --format '{{.Id}}' specpilot-service:0.6.0.dev11)
+export SPECPILOT_SERVICE_IMAGE=$(docker image inspect --format '{{.Id}}' specpilot-service:0.6.0.dev12)
 export SPECPILOT_PROXY_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' nginx:1.30.8)
 export SPECPILOT_PROMETHEUS_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' prom/prometheus:v3.16.0)
 export SPECPILOT_GRAFANA_IMAGE=$(docker image inspect --format '{{index .RepoDigests 0}}' grafana/grafana:13.3.2)

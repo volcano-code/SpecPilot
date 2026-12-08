@@ -107,6 +107,7 @@ Do not describe upstream functionality as original SpecPilot work.
 - Gate: clean deployment, API integration, failure injection, recovery and 2-hour soak.
 
 ### M8 — Real workloads and evaluation (Weeks 8–9)
+- Dev12 adds [application clients and SLO accounting](APPLICATION_WORKLOADS.md): actual authenticated text-chat transport, coding-assistance and bounded local retrieval builders, private task plans, fixed arrivals, client queue expiry, body-free replay and all-offered per-tenant/workload reports. Its hosted deployment protocol reconciles client and gateway observations under overload and partial failures. This establishes client integration/accounting with synthetic responses, not model answer quality or an autonomous tool-calling agent.
 - Integrate one AI Coding/Agent app and one RAG workload.
 - Compare tuned native SGLang, target-only, fixed speculative action and native adaptive.
 - Optional vLLM comparison on matched hardware/workload; label cross-engine differences.
@@ -126,9 +127,9 @@ Correctness/lifecycle gates; bounded queues; reproducible deployment and rollbac
 
 Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achieved results. Do not hide negative outcomes.
 
-The current independent cloud gate is execution of the dev11 two-hour protocol
-against the exact reviewed source tree. After it passes, the next increment is
-representative workload/experiment integration with complete request accounting,
-replayable arrival plans and service-level outcome comparisons. CPU service
-acceptance does not establish model throughput, production capacity or GPU
-resource isolation.
+The next independent cloud increment is repeatable deployment-configuration
+comparisons and application SLO regression decisions, with complete offered
+accounting and run-level uncertainty. The application gate does not replace
+model-quality, engine/GPU execution, public certificate operations or external
+notification-delivery gates. The accepted dev11 two-hour result remains bound to
+its tested source revision; new PRs run the bounded rehearsal and application gate.

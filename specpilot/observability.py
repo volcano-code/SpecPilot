@@ -29,7 +29,7 @@ _MAX_INTEGER = 2**63 - 1
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 _TENANT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 _MAX_TENANTS = 128
-_PRODUCERS = frozenset({"benchmark", "phase1_smoke", "fixture"})
+_PRODUCERS = frozenset({"benchmark", "phase1_smoke", "fixture", "application_client"})
 _SERVICE_PRODUCER = "service_gateway"
 _AUTHENTICATED_SERVICE_PRODUCER = "service_gateway_authenticated"
 _RULES = frozenset({"finish_done", "content_finish_done", "finish_usage_done", "content_finish_usage_done"})
@@ -649,7 +649,7 @@ class RequestJournal:
                  max_requests=DEFAULT_MAX_REQUESTS, max_record_bytes=4096):
         _identifier(run_id, "run_id")
         if not isinstance(producer, str) or producer not in _PRODUCERS | {_SERVICE_PRODUCER, _AUTHENTICATED_SERVICE_PRODUCER}:
-            raise ValueError("producer must be benchmark, phase1_smoke, fixture, service_gateway, or service_gateway_authenticated")
+            raise ValueError("producer must be benchmark, phase1_smoke, fixture, application_client, service_gateway, or service_gateway_authenticated")
         schema_version = (3 if producer == _AUTHENTICATED_SERVICE_PRODUCER else
                           2 if producer == _SERVICE_PRODUCER else 1)
         limits = _limits(max_bytes, max_events, max_requests, max_record_bytes)

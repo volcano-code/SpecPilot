@@ -94,6 +94,10 @@ def main() -> int:
                 ["-m", "specpilot", "service", "keygen", "--help"],
                 ["-m", "specpilot", "service", "validate", "--config",
                  str(ROOT / "configs/service_local.json")],
+                ["-m", "specpilot", "application", "run", "--help"],
+                ["-m", "specpilot", "application", "prepare", "--tasks",
+                 str(ROOT / "examples/application_tasks.json"), "--output", str(Path(scratch) / "application-plan.json")],
+                ["-m", "specpilot", "application", "validate", "--plan", str(Path(scratch) / "application-plan.json")],
                 ["-m", "specpilot", "memory", "--batch", "1", "--input-tokens", "512", "--output-tokens", "128"],
                 ["-m", "specpilot", "engine", "command", "--config", str(ROOT / "configs/engine_5090_bridge_smoke.json"),
                  "--mode", "adaptive", "--bridge-config", str(ROOT / "configs/bridge_collect_step1.json"), "--json"],
@@ -108,6 +112,7 @@ def main() -> int:
                  "from specpilot import admission, service, service_backend, service_access; "
                  "from specpilot import service_managed, service_metrics, service_logs; "
                  "from specpilot import service_stack, service_monitoring, service_soak; "
+                 "from specpilot import application, application_client, application_workload; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
                  "'observability_module':observability.__file__, "
@@ -127,7 +132,9 @@ def main() -> int:
                  "service_access.Authenticator, service_access.create_service_key, "
                  "service_managed.run_managed, service_metrics.ServiceMetrics, "
                  "service_logs.RotatingOperationalLog, service_stack.prepare_stack, "
-                 "service_monitoring.monitoring_files, service_soak.evaluate_soak])}))"],
+                 "service_monitoring.monitoring_files, service_soak.evaluate_soak, "
+                 "application.run_application, application.replay_application_run, "
+                 "application_client.ApplicationClient, application_workload.evaluate_application_run])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,

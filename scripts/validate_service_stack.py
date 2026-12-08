@@ -478,7 +478,11 @@ class StackAcceptance(DeploymentAcceptance):
         self.require("one_backend_attempt_per_admitted_generation", len(upstream.snapshot()) == self.cycles * 5
             and all(row["valid"] and not row.get("fixture_wait_expired") for row in upstream.snapshot()))
 
-    def monitoring(self):
+    def monitoring(self, *, completed=None):
+        if completed is None:
+            completed = 2 * self.cycles
+        if type(completed) is not int or completed < 0:
+            raise ValueError("Expected completed count must be a nonnegative integer")
         self.stage_start("actual-authenticated-prometheus-and-grafana")
         def healthy(value):
             rows = value.get("data", {}).get("activeTargets", [])
@@ -490,7 +494,6 @@ class StackAcceptance(DeploymentAcceptance):
         self.report["prometheus_target"] = {key: row[key] for key in ("labels", "health", "scrapeUrl", "lastScrape")}
         query = "specpilot_service_requests_completed_total{job=\"" + JOB + "\"}"
         path = "/api/v1/query?" + urlencode({"query": query})
-        completed = 2 * self.cycles
         result = self.poll_api(PROMETHEUS_PORT, path, lambda value: vector_value(value, labels={"job": JOB}) == completed)
         status, raw, _ = self.get("/metrics", "admin")
         self.require("real_prometheus_query_matches_gateway_counter", status == 200

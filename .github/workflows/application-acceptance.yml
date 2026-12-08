@@ -1,0 +1,90 @@
+name: Application workload acceptance
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: application-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  application:
+    name: Linux CPU application TLS and SLO accounting
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SPECPILOT_CI_ROOT: ci-results/application
+      SPECPILOT_APPLICATION_ARTIFACT: application-${{ github.run_id }}-${{ github.run_attempt }}
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the isolated application client dependencies
+        run: |
+          python -m pip install --disable-pip-version-check '.[service]'
+      - name: Check application contracts and evidence boundaries
+        run: |
+          python -m unittest tests.test_application_acceptance -v
+      - name: Exercise applications through the actual TLS deployment
+        id: acceptance
+        run: |
+          python scripts/validate_application.py --output-dir "$SPECPILOT_CI_ROOT"
+      - name: Verify the completed privacy scan, budget and hashes
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_application.py --verify-artifacts "$SPECPILOT_CI_ROOT"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain sanitized evidence for this execution
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SPECPILOT_APPLICATION_ARTIFACT }}
+          path: ${{ env.SPECPILOT_CI_ROOT }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe application acceptance scope
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Application workload acceptance
+          A bounded client prepares coding-assistance and lexical-retrieval
+          text requests, then offers a fixed arrival plan through the real
+          verified-TLS Nginx, gateway, Prometheus and Grafana deployment.
+
+          Seven fixed cases retain all 27 offered requests: balanced traffic,
+          a controlled two-tenant burst, an injected stream-gap SLO miss,
+          client-queue expiry, partial stream deadline/malformed response,
+          recovery and certificate rejection. Expected failures remain in the
+          offered denominator. Every observed gateway ID must join exactly one
+          offered request, and every backend attempt must match its private
+          expected payload. Client and gateway journals replay independently.
+
+          Only body-free plans, deliveries, reports, observations, public
+          provisioning and sanitized operational evidence may be uploaded.
+          Private prompts, source code, retrieved documents, their hashes,
+          credentials and TLS keys stay outside artifacts. A completed privacy
+          scan, fixed evidence budget and independent hash verification gate
+          the 14-day upload. Sanitized failure evidence does not make a failed
+          acceptance successful. Read application_validation.json for outcome.
+
+          The upstream is a controlled CPU HTTP/SSE fixture. This validates
+          application integration and SLO accounting, not answer quality,
+          inference throughput, production capacity or GPU cancellation.
+          Public exposure, tool-executing agents, full OpenAI API compatibility,
+          real model performance and the two-hour deployment gate are separate.
+          The immutable engine environment is not modified by this workflow.
+          TEXT

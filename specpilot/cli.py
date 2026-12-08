@@ -87,6 +87,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"SpecPilot {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
+    application = commands.add_parser("application", help="Prepare, run and replay coding/RAG application workloads")
+    application_commands = application.add_subparsers(dest="application_command", required=True)
+    application_prepare = application_commands.add_parser("prepare", help="Build a private text-chat plan from coding tasks and a local document corpus")
+    application_prepare.add_argument("--tasks", required=True, help="Private bounded task/corpus JSON")
+    application_prepare.add_argument("--output", required=True, help="New private plan file; never replaces an existing file")
+    application_validate = application_commands.add_parser("validate", help="Validate a private plan and print only its body-free schedule")
+    application_validate.add_argument("--plan", required=True)
+    application_run = application_commands.add_parser("run", help="Execute fixed arrivals against a verified HTTPS or literal-loopback HTTP service")
+    application_run.add_argument("--plan", required=True)
+    application_run.add_argument("--base-url", required=True)
+    application_run.add_argument("--credentials-file", required=True, help="Private JSON mapping plan tenant aliases to bearer tokens")
+    application_run.add_argument("--ca-file", help="Optional explicit trusted PEM CA file; verification is always enabled")
+    application_run.add_argument("--output-dir", required=True, help="New body-free evidence directory")
+    application_report = application_commands.add_parser("report", help="Verify retained evidence and recompute all-offered SLO accounting")
+    application_report.add_argument("--run-dir", required=True)
+
     service = commands.add_parser("service", help="Validate or run a bounded single-process streaming gateway")
     service_commands = service.add_subparsers(dest="service_command", required=True)
     service_key = service_commands.add_parser("keygen", help="Create a private service key file and print its verifier")
@@ -424,6 +440,29 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _run(args: argparse.Namespace) -> int:
+    if args.command == "application":
+        from .application import (load_application_credentials, prepare_application_plan,
+                                  replay_application_run, run_application)
+        from .application_workload import load_application_plan, public_plan
+        if args.application_command == "prepare":
+            _emit(prepare_application_plan(args.tasks, args.output))
+            return 0
+        if args.application_command == "validate":
+            _emit({"schema_version": 1, "operation": "application_validate", "valid": True,
+                   "configuration_only": True, "schedule": public_plan(load_application_plan(args.plan))})
+            return 0
+        if args.application_command == "run":
+            import asyncio
+            result = asyncio.run(run_application(load_application_plan(args.plan),
+                base_url=args.base_url, credentials=load_application_credentials(args.credentials_file),
+                output_dir=args.output_dir, ca_file=args.ca_file))
+        else:
+            result = replay_application_run(args.run_dir)
+        _emit(result)
+        return 0 if (result.get("evidence_valid") is True and result.get("capture_complete") is True
+                     and result.get("accounting_complete") is True
+                     and result.get("all_requests_slo_passed") is True) else 1
+
     if args.command == "service":
         if args.service_command == "keygen":
             from .service_access import create_service_key
