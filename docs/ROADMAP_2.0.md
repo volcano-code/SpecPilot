@@ -101,6 +101,7 @@ Do not describe upstream functionality as original SpecPilot work.
 ### M7 — Deployable serving platform (Weeks 7–8)
 - Dev7 supplies a single-worker loopback gateway CLI, strict config, liveness/admission-readiness endpoints and retained real-Uvicorn failure fixtures. Dev8 adds private key generation, separate admin/generation roles, scoped tenant status, bounded key rotation by restart, tenant quotas and rate limits. Dev9 adds [service operations](SERVICE_OPERATIONS.md): admin-only metrics, bounded operational log rotation, managed restart state and a hardened Linux image with actual hosted Docker acceptance. Dev10 adds the [TLS/monitoring deployment](SERVICE_STACK.md): a reusable private Compose bundle, real streaming proxy, authenticated scrapes, provisioned Grafana queries and observed alert firing/recovery. The bounded dev10 run leaves the sustained-duration gate to a separate execution.
 - Dev11 adds [measured sustained-operation acceptance](SERVICE_SOAK.md): a three-minute PR rehearsal and a separately executed two-hour profile, recurring verified TLS work, stream faults, expected restarts, per-process-lifetime resource analysis and bounded replayable evidence. Only a full successful execution qualifies the duration gate; a rehearsal or the existence of the workflow does not. Public certificate operations and notification routing remain pending. Service dependencies remain isolated from the immutable engine installation.
+- Dev14 adds a [comparison-bound configuration release controller](SERVICE_RELEASE.md): immutable private baseline/candidate bindings, one accepted source/image identity, observed baseline verification, one bounded candidate switch and one restore attempt after a settled candidate failure; an activation whose completion is unknown remains unresolved. Actual authenticated status and per-tenant streaming probes determine promotion or restoration; missing or failed restore evidence remains unresolved. A fixed hosted Compose adapter exercises the rollout with real containers and upstream failure injection. The reusable controller does not execute commands supplied by a manifest.
 - SGLang OpenAI-compatible API plus SpecPilot gateway/control plane.
 - Authentication, tenant quotas, rate limits, deadlines, cancellation, health/readiness, config versioning and rollback.
 - Prometheus, Grafana, structured logs and OpenTelemetry.
@@ -128,12 +129,15 @@ Correctness/lifecycle gates; bounded queues; reproducible deployment and rollbac
 
 Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achieved results. Do not hide negative outcomes.
 
-The cloud application path now includes repeated deployment comparisons and
-SLO regression decisions. The next deployment increment is a reviewable release
-candidate and bounded rollout/restore procedure tied to an accepted comparison,
-with observed readiness, failure recovery and immutable deployment identity.
-The comparison gate supplies a recommendation; it does not automatically change
-a deployment. Model-quality, engine/GPU execution, public certificate operations
-and external notification-delivery gates remain separate. The accepted dev11
-two-hour result remains bound to its tested source revision; ordinary PRs run
-the bounded rehearsal and application/comparison gates.
+The cloud application path now includes repeated deployment comparisons,
+SLO regression decisions and a comparison-bound configuration rollout/restore
+controller. The comparison remains a recommendation until a caller explicitly
+executes the release controller with an owned deployment adapter. The next
+application increment is immutable real-dataset adaptation: private chat plans,
+separate evaluation labels, tokenizer-aware length selection, source-group
+separation and retained preparation manifests. The [download guide](application_datasets.md)
+prepares the raw inputs; it does not imply those formats are already accepted by
+the application CLI. Model-quality, engine/GPU execution, public certificate
+operations and external notification-delivery gates remain separate. The accepted
+dev11 two-hour result remains bound to its tested source revision; ordinary PRs
+run the bounded rehearsal and application/comparison/release gates.

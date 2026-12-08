@@ -117,6 +117,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     service = commands.add_parser("service", help="Validate or run a bounded single-process streaming gateway")
     service_commands = service.add_subparsers(dest="service_command", required=True)
+    release = service_commands.add_parser("release", help="Prepare and replay a comparison-bound configuration release")
+    release_commands = release.add_subparsers(dest="service_release_command", required=True)
+    release_prepare = release_commands.add_parser("prepare", help="Freeze a passing comparison and observed deployment bindings; does not deploy")
+    release_prepare.add_argument("--comparison-dir", required=True)
+    release_prepare.add_argument("--baseline-config", required=True)
+    release_prepare.add_argument("--candidate-config", required=True)
+    release_prepare.add_argument("--deployments", required=True, help="Private JSON of observed comparison deployment receipts")
+    release_prepare.add_argument("--source-commit", required=True)
+    release_prepare.add_argument("--source-tree", required=True)
+    release_prepare.add_argument("--image-id", required=True, help="Actual immutable sha256 image identity used for both comparison arms")
+    release_prepare.add_argument("--limits", help="Optional bounded public execution limits JSON")
+    release_prepare.add_argument("--output-dir", required=True, help="New public candidate directory")
+    release_prepare.add_argument("--private-dir", required=True, help="New separate private immutable configuration binding directory")
+    release_validate = release_commands.add_parser("validate", help="Recompute comparison eligibility and verify candidate identity without deploying")
+    release_validate.add_argument("--release-dir", required=True)
+    release_validate.add_argument("--comparison-dir", required=True)
+    release_validate.add_argument("--private-dir", help="Also verify private immutable configuration bindings")
+    release_report = release_commands.add_parser("report", help="Replay observed rollout, canaries and restoration from sealed evidence")
+    release_report.add_argument("--run-dir", required=True)
     service_key = service_commands.add_parser("keygen", help="Create a private service key file and print its verifier")
     service_key.add_argument("--output", required=True, help="New private JSON credential file; existing files are never replaced")
     validate_service = service_commands.add_parser("validate", help="Check the gateway config without launching a service")
@@ -495,6 +514,28 @@ def _run(args: argparse.Namespace) -> int:
                      and result.get("all_requests_slo_passed") is True) else 1
 
     if args.command == "service":
+        if args.service_command == "release":
+            from .service_release import (prepare_service_release, replay_service_release,
+                                          validate_service_release)
+            if args.service_release_command == "prepare":
+                from .application import _json_value, _read_regular
+                deployments = _json_value(_read_regular(args.deployments, 1024 * 1024)[0])
+                limits = None if args.limits is None else _json_value(_read_regular(args.limits, 16384)[0])
+                result = prepare_service_release(args.comparison_dir, args.output_dir,
+                    private_dir=args.private_dir,
+                    configs={"baseline": args.baseline_config, "candidate": args.candidate_config},
+                    source={"git_commit": args.source_commit, "git_tree": args.source_tree},
+                    image_id=args.image_id, deployments=deployments, limits=limits)
+                _emit(result)
+                return 0
+            if args.service_release_command == "validate":
+                result = validate_service_release(args.release_dir, args.comparison_dir,
+                                                  private_dir=args.private_dir)
+                _emit(result)
+                return 0 if result.get("eligible") is True else 1
+            result = replay_service_release(args.run_dir)
+            _emit(result)
+            return 0 if result.get("outcome") == "promoted" else 1
         if args.service_command == "keygen":
             from .service_access import create_service_key
             print(json.dumps(create_service_key(args.output), indent=2, sort_keys=True))

@@ -42,6 +42,7 @@ SUMMARY = "application_validation.json"
 MAX_ARTIFACT_BYTES = 32 * 1024 * 1024
 MAX_ARTIFACT_FILES = 160
 MAX_FIXTURE_REQUESTS = 64
+MAX_FIXTURE_CAPACITY = 128
 INPUT_CANARY = "application-private-input-canary"
 TENANTS = ("t001", "t002")
 MODES = frozenset({"success", "hold", "gap", "malformed"})
@@ -78,8 +79,11 @@ def payload_key(value):
 class ApplicationUpstream(UpstreamServer):
     """Own bounded fixture history and the exact payloads expected this case."""
 
-    def __init__(self):
+    def __init__(self, *, max_requests=MAX_FIXTURE_REQUESTS):
+        if type(max_requests) is not int or not 1 <= max_requests <= MAX_FIXTURE_CAPACITY:
+            raise ValueError("Fixture request budget must be an integer from 1 to 128")
         super().__init__()
+        self.max_requests = max_requests
         self.RequestHandlerClass = ApplicationUpstreamHandler
         self.expected = {}
         self.header_records, self.canaries = [], []
@@ -136,7 +140,7 @@ class ApplicationUpstreamHandler(UpstreamHandler):
                 and value.get("stream_options") == {"include_usage": True}
                 and value.get("temperature") == 0 and value.get("n") == 1)
             with self.server.lock:
-                if len(self.server.records) >= MAX_FIXTURE_REQUESTS:
+                if len(self.server.records) >= self.server.max_requests:
                     raise ValueError("Fixture request budget exhausted")
                 entry = self.server.expected.get(payload_key(value)) if valid else None
                 valid = bool(valid and entry is not None and not entry["seen"])
@@ -192,8 +196,8 @@ class ApplicationUpstreamHandler(UpstreamHandler):
 
 
 @contextmanager
-def application_upstream():
-    server = ApplicationUpstream()
+def application_upstream(*, max_requests=MAX_FIXTURE_REQUESTS):
+    server = ApplicationUpstream(max_requests=max_requests)
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": .025})
     thread.start()
     try:

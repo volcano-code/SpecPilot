@@ -1,0 +1,92 @@
+name: Qualified service release and restoration
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: service-release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  release:
+    name: Linux CPU qualified release and observed restoration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SPECPILOT_CI_ROOT: ci-results/service-release
+      SPECPILOT_RELEASE_ARTIFACT: service-release-${{ github.run_id }}-${{ github.run_attempt }}
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the isolated application client dependencies
+        run: |
+          python -m pip install --disable-pip-version-check '.[service]'
+      - name: Check bounded release fixtures and upload boundaries
+        run: |
+          python -m unittest tests.test_service_release_acceptance.ReleaseFixtureBoundaryTests tests.test_service_release_acceptance.ReleaseUploadTests -v
+      - name: Qualify once and exercise observed TLS release and restoration
+        id: acceptance
+        run: |
+          python scripts/validate_service_release.py --output-dir "$SPECPILOT_CI_ROOT"
+      - name: Verify the completed privacy scan, budget and hashes
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_service_release.py --verify-artifacts "$SPECPILOT_CI_ROOT"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain sanitized evidence for this execution
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SPECPILOT_RELEASE_ARTIFACT }}
+          path: ${{ env.SPECPILOT_CI_ROOT }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe qualified release acceptance scope
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Qualified service release and observed restoration
+          One image is built and one actual five-pair comparison is replayed.
+          Its ten fresh gateway lifetimes retain all 80 offered outcomes and
+          60 backend attempts. Public release evidence binds the accepted
+          campaign, source, image and opaque private configuration identities.
+
+          Five additional fresh lifetimes exercise a known baseline, a healthy
+          candidate promotion, another known baseline, an explicitly faulted
+          candidate, and observed restoration of the exact baseline. Each gets
+          a fixed two-request verified-HTTPS probe. The malformed-stream fault
+          remains in the offered denominator. Restored readiness, authenticated
+          counters, actual image/mount identity, full private configuration and
+          application SLO are checked; Prometheus and Grafana observe the live
+          restored baseline before shutdown. All 90 offered requests, 70 backend
+          attempts and 15 process lifetimes are reconciled. A bounded local
+          real-process test also requires failed restoration to stay unresolved.
+
+          This is a single-host controlled CPU deployment exercise. It does not
+          modify production, merge the pull request, publish an image, download
+          model weights, certify answer quality or establish inference capacity.
+          A restored result is a failed promotion with verified recovery, not
+          a successful candidate. Historical two-hour evidence remains tied to
+          its own source revision and is not claimed for this execution.
+
+          Raw credentials, private model names, endpoints, request bodies and
+          private payload/configuration hashes stay outside public artifacts.
+          A completed privacy scan, bounded budget and independently verified
+          artifact seal gate upload. Sanitized failure evidence never changes
+          the acceptance result into success.
+          TEXT

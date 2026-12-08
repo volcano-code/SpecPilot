@@ -6,7 +6,7 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev13**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev14**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
 
 The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Its dev5 software baseline passed 721 tests on each of Python 3.11 and 3.12. Real SM120 model execution remains pending.
 
@@ -26,6 +26,10 @@ The dev12 [application integration](docs/APPLICATION_WORKLOADS.md) adds reusable
 
 The dev13 [application comparison gate](docs/APPLICATION_COMPARISONS.md) freezes a baseline/candidate protocol, reuses one private application plan, runs paired repetitions in a seeded balanced order, verifies observed admission policies and recomputes every result from retained evidence. All-offered SLO and completion guards cover the whole workload and each tenant/workload group. Missing evidence blocks promotion, while overlapping uncertainty remains inconclusive. The dedicated hosted workflow switches real immutable gateway configurations with a fresh process per slot; its controlled CPU responses do not establish model or GPU performance.
 
+The dev14 [configuration release controller](docs/SERVICE_RELEASE.md) binds a replayed passing comparison to one source/image identity and two immutable private admission configurations. It verifies the baseline, attempts one candidate switch, and checks authenticated deployment identity plus actual per-tenant application probes. A failed candidate with a settled deployment operation triggers one bounded baseline restore, whose success requires new observations and completed probes; an unsettled activation remains unresolved. Public release evidence omits private configurations and payloads; independent replay reconstructs promotion, restoration or unresolved failure. A fixed hosted Compose adapter exercises the real rollout and recovery path. These observations do not attest a remote supply chain or authorize unrelated images.
+
+For later real-model application evaluation, the [dataset preparation guide](docs/application_datasets.md) lists three small official downloads, fixed revisions where available, licenses and checksums, with files staged under `/data/SpecPilot_Development/datasets/raw`. Raw dataset preparation is separate from the cloud release fixture and from target-tokenizer/chat-template adaptation.
+
 | Area | Implemented scope |
 | --- | --- |
 | Experiment tools | Deterministic arrival traces, actual HTTP/SSE benchmarking, reports, paired repeated-run comparison, correctness checks |
@@ -44,6 +48,7 @@ The dev13 [application comparison gate](docs/APPLICATION_COMPARISONS.md) freezes
 | Sustained deployment acceptance | Fixed rehearsal/two-hour profiles, sustained TLS requests, periodic faults/restarts, per-lifetime resource growth and separately sealed bounded evidence |
 | Application integration | Verified text-chat client, coding/RAG preparation, fixed offered demand, planned-arrival deadlines, per-tenant/workload SLO reports and client/gateway correlation |
 | Application regression review | Predeclared paired deployment runs, complete request/run coverage, observed admission identity, group SLO floors and run-level uncertainty; no automatic deployment |
+| Configuration release | Comparison-bound candidate preparation, private immutable bindings, bounded switch/restore, observed per-tenant probes and independent outcome replay; fixed hosted Compose adapter |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
@@ -103,6 +108,8 @@ The two Phase 1 manifests are candidate identity contracts. The modern adapter c
 - [Measured soak, resource bounds and evidence review](docs/SERVICE_SOAK.md)
 - [Coding/RAG application clients and all-offered SLO reports](docs/APPLICATION_WORKLOADS.md)
 - [Repeated deployment comparisons and SLO regression gates](docs/APPLICATION_COMPARISONS.md)
+- [Configuration release, observed rollout and baseline recovery](docs/SERVICE_RELEASE.md)
+- [Application dataset downloads and evaluation boundaries](docs/application_datasets.md)
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
 - [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)

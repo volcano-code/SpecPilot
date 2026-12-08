@@ -91,6 +91,9 @@ def main() -> int:
                 ["-m", "specpilot", "service", "serve", "--help"],
                 ["-m", "specpilot", "service", "managed", "--help"],
                 ["-m", "specpilot", "service", "bundle", "--help"],
+                ["-m", "specpilot", "service", "release", "prepare", "--help"],
+                ["-m", "specpilot", "service", "release", "validate", "--help"],
+                ["-m", "specpilot", "service", "release", "report", "--help"],
                 ["-m", "specpilot", "service", "keygen", "--help"],
                 ["-m", "specpilot", "service", "validate", "--config",
                  str(ROOT / "configs/service_local.json")],
@@ -118,7 +121,7 @@ def main() -> int:
                  "from specpilot import service_managed, service_metrics, service_logs; "
                  "from specpilot import service_stack, service_monitoring, service_soak; "
                  "from specpilot import application, application_client, application_workload; "
-                 "from specpilot import application_comparison, application_experiment; "
+                 "from specpilot import application_comparison, application_experiment, service_release; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
                  "'observability_module':observability.__file__, "
@@ -142,7 +145,9 @@ def main() -> int:
                  "application.run_application, application.replay_application_run, "
                  "application_client.ApplicationClient, application_workload.evaluate_application_run, "
                  "application_comparison.evaluate_application_comparison, "
-                 "application_experiment.run_application_experiment, application_experiment.replay_application_experiment])}))"],
+                 "application_experiment.run_application_experiment, application_experiment.replay_application_experiment, "
+                 "service_release.prepare_service_release, service_release.validate_service_release, "
+                 "service_release.run_service_release, service_release.replay_service_release])}))"],
             ]
             for command in commands:
                 result = subprocess.run([sys.executable, "-S", *command], cwd=scratch, env=environment,
