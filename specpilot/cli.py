@@ -102,6 +102,18 @@ def build_parser() -> argparse.ArgumentParser:
     application_run.add_argument("--output-dir", required=True, help="New body-free evidence directory")
     application_report = application_commands.add_parser("report", help="Verify retained evidence and recompute all-offered SLO accounting")
     application_report.add_argument("--run-dir", required=True)
+    application_experiment = application_commands.add_parser("experiment", help="Compare predeclared deployment configurations with paired application runs")
+    application_experiment_commands = application_experiment.add_subparsers(dest="application_experiment_command", required=True)
+    application_experiment_validate = application_experiment_commands.add_parser("validate", help="Validate the fixed comparison protocol without contacting a service")
+    application_experiment_validate.add_argument("--plan", required=True, help="Private application plan reused by both configurations")
+    application_experiment_validate.add_argument("--protocol", required=True, help="Public comparison policy and numeric deployment descriptors")
+    application_experiment_run = application_experiment_commands.add_parser("run", help="Run every planned pair; persistent deployments remain descriptive evidence")
+    application_experiment_run.add_argument("--plan", required=True)
+    application_experiment_run.add_argument("--protocol", required=True)
+    application_experiment_run.add_argument("--connections-file", required=True, help="Private endpoint, CA and credential mapping; never printed or retained")
+    application_experiment_run.add_argument("--output-dir", required=True, help="New body-free experiment evidence directory")
+    application_experiment_report = application_experiment_commands.add_parser("report", help="Replay every planned run and recompute the frozen regression decision")
+    application_experiment_report.add_argument("--run-dir", required=True)
 
     service = commands.add_parser("service", help="Validate or run a bounded single-process streaming gateway")
     service_commands = service.add_subparsers(dest="service_command", required=True)
@@ -441,6 +453,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _run(args: argparse.Namespace) -> int:
     if args.command == "application":
+        if args.application_command == "experiment":
+            from .application_experiment import (load_application_protocol, load_experiment_connections,
+                replay_application_experiment, run_application_experiment, validate_application_protocol)
+            from .application_workload import load_application_plan, public_plan
+            if args.application_experiment_command == "validate":
+                schedule = public_plan(load_application_plan(args.plan))
+                protocol = validate_application_protocol(load_application_protocol(args.protocol), schedule)
+                _emit({"schema_version": 1, "operation": "application_experiment_validate",
+                       "valid": True, "configuration_only": True, "protocol": protocol, "schedule": schedule})
+                return 0
+            if args.application_experiment_command == "run":
+                import asyncio
+                result = asyncio.run(run_application_experiment(load_application_plan(args.plan),
+                    load_application_protocol(args.protocol),
+                    connections=load_experiment_connections(args.connections_file), output_dir=args.output_dir))
+            else:
+                result = replay_application_experiment(args.run_dir)
+            _emit(result)
+            return 0 if result.get("passed") is True and result.get("decision") == "pass" else 1
         from .application import (load_application_credentials, prepare_application_plan,
                                   replay_application_run, run_application)
         from .application_workload import load_application_plan, public_plan

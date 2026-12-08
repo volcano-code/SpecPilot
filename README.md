@@ -6,7 +6,7 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev12**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev13**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
 
 The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Its dev5 software baseline passed 721 tests on each of Python 3.11 and 3.12. Real SM120 model execution remains pending.
 
@@ -23,6 +23,8 @@ The dev10 [TLS and monitoring stack](docs/SERVICE_STACK.md) adds a private deplo
 The dev11 [sustained deployment acceptance](docs/SERVICE_SOAK.md) adds a fixed two-hour load profile, periodic stream faults and gateway restarts, process-lifetime resource checks and finite evidence budgets. PRs run a three-minute rehearsal; the full profile runs separately on an acceptance branch. Each report records its actual monotonic duration, request and fault counts, resource samples and closed-capture replays. The two-hour completion flag requires the full measured protocol to pass; a rehearsal or interrupted run cannot establish it. Public certificate operations, alert notification routing and actual engine/GPU integration remain separate gates.
 
 The dev12 [application integration](docs/APPLICATION_WORKLOADS.md) adds reusable async text clients, concrete coding-assistance and local-document retrieval builders, private task preparation, fixed-arrival multi-tenant execution and replayed all-offered SLO accounting. A dedicated hosted deployment gate checks actual client requests through TLS, tenant overload, queue expiry, partial failures, recovery and a complete response that misses its SLO. Prompt/document/response content and credentials stay outside retained application evidence. Model quality and GPU performance remain separate gates.
+
+The dev13 [application comparison gate](docs/APPLICATION_COMPARISONS.md) freezes a baseline/candidate protocol, reuses one private application plan, runs paired repetitions in a seeded balanced order, verifies observed admission policies and recomputes every result from retained evidence. All-offered SLO and completion guards cover the whole workload and each tenant/workload group. Missing evidence blocks promotion, while overlapping uncertainty remains inconclusive. The dedicated hosted workflow switches real immutable gateway configurations with a fresh process per slot; its controlled CPU responses do not establish model or GPU performance.
 
 | Area | Implemented scope |
 | --- | --- |
@@ -41,6 +43,7 @@ The dev12 [application integration](docs/APPLICATION_WORKLOADS.md) adds reusable
 | Deployment integration | Private immutable-image Compose bundle, verified TLS stream path, live Prometheus/Grafana provisioning, actual PromQL evaluation and outage alert recovery |
 | Sustained deployment acceptance | Fixed rehearsal/two-hour profiles, sustained TLS requests, periodic faults/restarts, per-lifetime resource growth and separately sealed bounded evidence |
 | Application integration | Verified text-chat client, coding/RAG preparation, fixed offered demand, planned-arrival deadlines, per-tenant/workload SLO reports and client/gateway correlation |
+| Application regression review | Predeclared paired deployment runs, complete request/run coverage, observed admission identity, group SLO floors and run-level uncertainty; no automatic deployment |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
@@ -99,6 +102,7 @@ The two Phase 1 manifests are candidate identity contracts. The modern adapter c
 - [TLS proxy, Prometheus and Grafana deployment](docs/SERVICE_STACK.md)
 - [Measured soak, resource bounds and evidence review](docs/SERVICE_SOAK.md)
 - [Coding/RAG application clients and all-offered SLO reports](docs/APPLICATION_WORKLOADS.md)
+- [Repeated deployment comparisons and SLO regression gates](docs/APPLICATION_COMPARISONS.md)
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
 - [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)

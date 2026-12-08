@@ -1,0 +1,89 @@
+name: Application configuration comparison
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: application-comparison-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  comparison:
+    name: Linux CPU paired configuration and regression gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SPECPILOT_CI_ROOT: ci-results/application-comparison
+      SPECPILOT_COMPARISON_ARTIFACT: application-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the isolated application client dependencies
+        run: |
+          python -m pip install --disable-pip-version-check '.[service]'
+      - name: Check paired workload and artifact boundaries
+        run: |
+          python -m unittest tests.test_application_comparison_acceptance -v
+      - name: Compare immutable policies through actual TLS deployments
+        id: acceptance
+        run: |
+          python scripts/validate_application_comparison.py --output-dir "$SPECPILOT_CI_ROOT"
+      - name: Verify the completed privacy scan, budget and hashes
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_application_comparison.py --verify-artifacts "$SPECPILOT_CI_ROOT"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain sanitized evidence for this execution
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SPECPILOT_COMPARISON_ARTIFACT }}
+          path: ${{ env.SPECPILOT_CI_ROOT }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe paired comparison acceptance scope
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Application configuration comparison
+          Five predeclared paired repetitions reuse one private coding and RAG
+          workload across two real immutable gateway policies. Each run starts
+          a fresh gateway process behind verified TLS; public numeric policy,
+          counters and unique process-lifetime IDs are checked before and after
+          the run. Source, image and sanitized evidence remain attributable.
+
+          Eight requests are offered in every run. The controlled upstream holds
+          work until all arrivals reach bounded admission. A one-slot per-tenant
+          queue completes four and rejects four; a three-slot queue completes
+          eight. All 80 offered outcomes remain in SLO and completion denominators.
+          The 60 actual backend requests must match their expected private payloads.
+          Client-to-gateway identities, replay and run-level gate are reconciled.
+
+          The controlled CPU fixture tests comparison and regression-gate behavior.
+          Its five pairs are not independent production measurements, and synthetic
+          delay, text or token counts do not establish inference speed, model
+          quality, production capacity or GPU behavior. Recommendations do not
+          deploy, merge or roll back a production service. The separately accepted
+          two-hour execution remains bound to its source revision.
+
+          Private prompts, code, documents, model aliases, endpoints, credential
+          material and private payload hashes are excluded from application
+          comparison evidence. A completed privacy scan, bounded evidence budget
+          and independent artifact seal gate the 14-day upload. Sanitized failure
+          evidence never changes a failed acceptance into a successful one.
+          TEXT

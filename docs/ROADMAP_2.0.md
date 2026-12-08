@@ -108,6 +108,7 @@ Do not describe upstream functionality as original SpecPilot work.
 
 ### M8 — Real workloads and evaluation (Weeks 8–9)
 - Dev12 adds [application clients and SLO accounting](APPLICATION_WORKLOADS.md): actual authenticated text-chat transport, coding-assistance and bounded local retrieval builders, private task plans, fixed arrivals, client queue expiry, body-free replay and all-offered per-tenant/workload reports. Its hosted deployment protocol reconciles client and gateway observations under overload and partial failures. This establishes client integration/accounting with synthetic responses, not model answer quality or an autonomous tool-calling agent.
+- Dev13 adds [paired application deployment comparisons](APPLICATION_COMPARISONS.md): frozen numeric treatment policies, one private workload snapshot, predeclared balanced run order, authenticated before/after admission observations, complete planned-pair replay and per-tenant/workload SLO regression gates. A hosted protocol switches actual immutable configurations for five matched pairs. Bootstrap uncertainty remains exploratory; application/server restart evidence does not establish reset model caches, GPU state or real-model performance.
 - Integrate one AI Coding/Agent app and one RAG workload.
 - Compare tuned native SGLang, target-only, fixed speculative action and native adaptive.
 - Optional vLLM comparison on matched hardware/workload; label cross-engine differences.
@@ -127,9 +128,12 @@ Correctness/lifecycle gates; bounded queues; reproducible deployment and rollbac
 
 Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achieved results. Do not hide negative outcomes.
 
-The next independent cloud increment is repeatable deployment-configuration
-comparisons and application SLO regression decisions, with complete offered
-accounting and run-level uncertainty. The application gate does not replace
-model-quality, engine/GPU execution, public certificate operations or external
-notification-delivery gates. The accepted dev11 two-hour result remains bound to
-its tested source revision; new PRs run the bounded rehearsal and application gate.
+The cloud application path now includes repeated deployment comparisons and
+SLO regression decisions. The next deployment increment is a reviewable release
+candidate and bounded rollout/restore procedure tied to an accepted comparison,
+with observed readiness, failure recovery and immutable deployment identity.
+The comparison gate supplies a recommendation; it does not automatically change
+a deployment. Model-quality, engine/GPU execution, public certificate operations
+and external notification-delivery gates remain separate. The accepted dev11
+two-hour result remains bound to its tested source revision; ordinary PRs run
+the bounded rehearsal and application/comparison gates.

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "pairs": 5,
+  "seed": 20261208,
+  "arms": {
+    "baseline": {
+      "max_active_requests": 2,
+      "max_queued_requests": 2,
+      "tenants": [
+        {"tenant_id": "t001", "max_active_requests": 1, "max_queued_requests": 1, "requests_per_minute": 6000, "burst": 1000},
+        {"tenant_id": "t002", "max_active_requests": 1, "max_queued_requests": 1, "requests_per_minute": 6000, "burst": 1000}
+      ]
+    },
+    "candidate": {
+      "max_active_requests": 2,
+      "max_queued_requests": 6,
+      "tenants": [
+        {"tenant_id": "t001", "max_active_requests": 1, "max_queued_requests": 3, "requests_per_minute": 6000, "burst": 1000},
+        {"tenant_id": "t002", "max_active_requests": 1, "max_queued_requests": 3, "requests_per_minute": 6000, "burst": 1000}
+      ]
+    }
+  },
+  "gate": {
+    "family_confidence": 0.95,
+    "bootstrap_samples": 2000,
+    "min_pairs": 5,
+    "max_slo_drop": 0.05,
+    "max_completion_drop": 0.05,
+    "min_slo_attainment": 0.5,
+    "min_completion_rate": 0.5
+  }
+}
