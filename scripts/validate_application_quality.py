@@ -383,13 +383,18 @@ class FixtureServer:
         except Exception as error:
             self.errors.append(failure_code(error))
         finally:
-            writer.close()
             try:
-                await writer.wait_closed()
-            except (ConnectionError, OSError):
-                pass
-            self.tasks.discard(task)
-            self.writers.discard(writer)
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except (ConnectionError, OSError):
+                    pass
+            finally:
+                # close() may cancel a handler that has already reached this
+                # awaited cleanup. Cancellation must propagate, while ownership
+                # is released even if wait_closed never returns normally.
+                self.tasks.discard(task)
+                self.writers.discard(writer)
 
 
 def audit_quality(plan, labels, responses, scored):

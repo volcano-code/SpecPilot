@@ -1,5 +1,6 @@
 """Closed public evidence and an independent actual-HTTP quality acceptance."""
 from copy import deepcopy
+import asyncio
 import hashlib
 import io
 import json
@@ -184,7 +185,12 @@ class ApplicationQualityAcceptanceTests(unittest.TestCase):
 
     def test_actual_loopback_campaign_has_all_offered_rows_and_no_private_artifacts(self):
         output = self.root / "live"
-        self.assertEqual(acceptance.main(["--output-dir", str(output)]), 0)
+        code = acceptance.main(["--output-dir", str(output)])
+        report = json.loads((output / acceptance.SUMMARY).read_bytes()) if (output / acceptance.SUMMARY).is_file() else {}
+        # Fixed error categories are safe diagnostics; raw exception messages,
+        # source requests and response text must never reach the CI test log.
+        errors = [value for value in report.get("errors", []) if value in acceptance.ERROR_CODES]
+        self.assertEqual(code, 0, msg="public error codes: " + repr(errors))
         self.assertTrue(acceptance.verify_artifacts(output))
         report = json.loads((output / acceptance.SUMMARY).read_bytes())
         self.assertEqual(report["campaign"]["transport_outcome_counts"], acceptance.OUTCOMES)
@@ -195,6 +201,35 @@ class ApplicationQualityAcceptanceTests(unittest.TestCase):
             for canary in (acceptance.MODEL, acceptance.TENANT, acceptance.TOKEN, acceptance.QUESTION,
                            acceptance.TITLE, acceptance.CODE_PROMPT, acceptance.CODE_OUTPUT, acceptance.LABEL_CANARY):
                 self.assertNotIn(canary.encode(), raw)
+
+    def test_handler_cancelled_during_writer_close_always_releases_ownership(self):
+        async def exercise():
+            closing = asyncio.Event()
+            blocker = asyncio.Event()
+            class Reader:
+                async def readuntil(self, separator):
+                    raise ConnectionResetError()
+            class Writer:
+                def close(self):
+                    pass
+                async def wait_closed(self):
+                    closing.set()
+                    await blocker.wait()
+            class Listener:
+                def close(self):
+                    pass
+                async def wait_closed(self):
+                    pass
+            server = acceptance.FixtureServer({"requests": [], "model": acceptance.MODEL})
+            server.server = Listener()
+            handler = asyncio.create_task(server.handle(Reader(), Writer()))
+            await asyncio.wait_for(closing.wait(), timeout=1)
+            await server.close()
+            self.assertTrue(handler.cancelled())
+            self.assertFalse(server.tasks)
+            self.assertFalse(server.writers)
+            self.assertFalse(server.errors)
+        asyncio.run(exercise())
 
     def test_independent_audit_rejects_boolean_score_counts_and_coding_promotion(self):
         from specpilot.application_quality import score_application_quality
