@@ -239,6 +239,9 @@ certificate operations, external notification delivery and distributed control
 remain separate work. Model or image upgrades need their own comparison and
 identity contract; they are not covered by this same-image admission release.
 
-The next application phase will adapt the [prepared datasets](application_datasets.md)
-into private, tokenizer-aware plans with isolated evaluation labels. Downloading
-the files does not make them valid input for the existing application CLI.
+Dev15 now adapts local HumanEval+ and HotpotQA files into [private chat plans
+with separate evaluation labels](APPLICATION_DATASET_PREPARATION.md). Its
+source-pinned preparation and local chat-token counts do not qualify a serving
+engine. The next application gate is private response collection, versioned
+content-quality evaluation and binding the actual model/host/template to the
+prepared workload. Official Hotpot full-file qualification remains pending.

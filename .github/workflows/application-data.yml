@@ -1,0 +1,89 @@
+name: Application dataset preparation
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: application-data-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  application-data:
+    name: Real chat tokenizer and application data preparation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SPECPILOT_DATA_EVIDENCE: ci-results/application-data
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      TOKENIZERS_PARALLELISM: 'false'
+      USE_TORCH: '0'
+      USE_TF: '0'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the isolated tokenizer preparation dependencies
+        run: |
+          python -m pip install --disable-pip-version-check '.[data,service]'
+      - name: Check dataset and public evidence boundaries
+        run: |
+          python -m unittest tests.test_application_sources tests.test_application_tokenizer tests.test_application_dataset tests.test_application_dataset_cli tests.test_application_dataset_acceptance -v
+      - name: Prepare real HumanEval data and independently count chat tokens
+        id: acceptance
+        run: |
+          python scripts/validate_application_dataset.py --output-dir "$SPECPILOT_DATA_EVIDENCE"
+      - name: Verify the fixed public artifact set and integrity seal
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_application_dataset.py --verify-artifacts "$SPECPILOT_DATA_EVIDENCE"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain public numeric preparation evidence
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-data-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.SPECPILOT_DATA_EVIDENCE }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe actual source and tokenizer qualification
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Application dataset preparation
+          The fixed HumanEval+ file is downloaded and verified against its pinned
+          upstream SHA-256. Three tokenizer/template files are checked against
+          the already accepted model inventory; no model weights are downloaded.
+          The actual pinned Transformers/Tokenizers/Jinja2 implementation prepares
+          both predeclared tune/evaluation splits. A second tokenizer load counts
+          selected complete chat messages independently of the production loader.
+
+          HotpotQA format and document-family separation are exercised with
+          explicitly constructed fixture records. The official CMU download was
+          unavailable during development. This gate does not silently use the
+          fixture as official full-corpus evidence. A pre-staged official JSON
+          can be checked separately with --require-hotpot-official; no published
+          upstream digest was available for that file.
+
+          The fixed artifact set contains only aggregate counts, scope flags,
+          public dependency versions and public source-code hashes. Raw source
+          text, task plans, evaluation labels, model/service aliases and private
+          request fingerprints are not uploaded. An uploadable failed report
+          remains a failed acceptance. Local tokenizer counts do not establish
+          the serving engine's exact template, model quality or GPU performance.
+          Artifact verification rehashes the stated source/configuration allowlist
+          in the current checkout; different bytes fail with source_mismatch.
+          This binding is not an attestation of the complete runtime environment.
+          TEXT

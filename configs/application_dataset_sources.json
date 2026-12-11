@@ -40,14 +40,19 @@
       "revision_page": "https://huggingface.co/datasets/evalplus/humanevalplus/commit/d32357cf319e50e9c8d8dab5ea876c72b0fd321b",
       "local_relative_path": "raw/humanevalplus/test.jsonl",
       "planned_role": "Small, established coding prompt workload and future independently sandboxed correctness baseline.",
-      "prompt_fields": ["prompt"],
-      "evaluation_only_fields": ["canonical_solution", "test"],
+      "prompt_fields": [
+        "prompt"
+      ],
+      "evaluation_only_fields": [
+        "canonical_solution",
+        "test"
+      ],
       "limitations": [
         "An established baseline, not a claim to be the newest coding benchmark or to represent repository-level software development.",
         "HTTP completion or SLO success does not establish code correctness or pass@1.",
         "Download and prompt preparation must not execute dataset tests or generated code."
       ],
-      "application_adapter_status": "not_implemented"
+      "application_adapter_status": "implemented_dev15_private_chat_plan_with_separate_labels"
     },
     {
       "id": "hotpotqa-dev-distractor-v1",
@@ -74,15 +79,21 @@
       "revision_page": null,
       "local_relative_path": "raw/hotpotqa/hotpot_dev_distractor_v1.json",
       "planned_role": "Self-contained question answering with candidate paragraphs and supporting facts; no full Wikipedia download is needed for the distractor setting.",
-      "prompt_fields": ["question", "context"],
-      "evaluation_only_fields": ["answer", "supporting_facts"],
+      "prompt_fields": [
+        "question",
+        "context"
+      ],
+      "evaluation_only_fields": [
+        "answer",
+        "supporting_facts"
+      ],
       "limitations": [
         "The official download page links a versioned filename but does not establish an immutable commit or published SHA256.",
         "A locally recorded SHA256 provides later consistency checking, not independent upstream authenticity verification.",
         "Ten candidate paragraphs per example support a bounded reader/retriever workload, not a complete enterprise or open-domain retrieval evaluation.",
         "Raw development data must be frozen and separated before policy tuning and final evaluation."
       ],
-      "application_adapter_status": "not_implemented"
+      "application_adapter_status": "implemented_dev15_distractor_reader_official_corpus_validation_pending"
     },
     {
       "id": "longbench-v2",
@@ -109,8 +120,17 @@
       "revision_page": "https://huggingface.co/datasets/zai-org/LongBench-v2/commit/2b48e494f2c7a2f0af81aae178e05c7e1dde0fe9",
       "local_relative_path": "raw/longbench-v2/data.json",
       "planned_role": "Length-stratified long-document serving and separately scored multiple-choice evaluation after target tokenizer and serving limits are frozen.",
-      "prompt_fields": ["context", "question", "choice_A", "choice_B", "choice_C", "choice_D"],
-      "evaluation_only_fields": ["answer"],
+      "prompt_fields": [
+        "context",
+        "question",
+        "choice_A",
+        "choice_B",
+        "choice_C",
+        "choice_D"
+      ],
+      "evaluation_only_fields": [
+        "answer"
+      ],
       "limitations": [
         "The published context range is 8K to 2M words, not tokens; the short label does not imply it fits a particular serving budget.",
         "Many examples may exceed initial RTX 5090 D memory, application body or document limits.",
@@ -134,7 +154,10 @@
       "sha256": "17f347dc51477c50d4efb83959dbb7c56297aba886e5544ee2aaed3024813465",
       "sha256_provenance": "existing_specpilot_pinned_recipe_and_recorded_download",
       "sha256_source_url": null,
-      "project_evidence_paths": ["configs/dataset_gsm8k_qwen3.json", "docs/dataset_preparation.md"],
+      "project_evidence_paths": [
+        "configs/dataset_gsm8k_qwen3.json",
+        "docs/dataset_preparation.md"
+      ],
       "exact_size_bytes": 4166206,
       "approximate_size_bytes": 4166206,
       "upstream_displayed_size": null,
@@ -145,8 +168,12 @@
       "revision_page": "https://github.com/openai/grade-school-math/tree/3101c7d5072418e28b9008a6636bde82a006892c",
       "local_relative_path": "raw/gsm8k/train.jsonl",
       "planned_role": "Optional existing math workload for historical infrastructure regression.",
-      "prompt_fields": ["question"],
-      "evaluation_only_fields": ["answer"],
+      "prompt_fields": [
+        "question"
+      ],
+      "evaluation_only_fields": [
+        "answer"
+      ],
       "limitations": [
         "Reuse already verified raw bytes; a new download is unnecessary when the pinned source is present.",
         "Existing infrastructure train/validation/test groups do not constitute the official GSM8K accuracy protocol.",
@@ -154,5 +181,11 @@
       ],
       "application_adapter_status": "legacy_raw_completion_dataset_path_exists_chat_application_adapter_not_implemented"
     }
-  ]
+  ],
+  "adapter_reviewed_on": "2026-12-11",
+  "cloud_validation": {
+    "humanevalplus": "fixed_official_bytes_parsed_and_local_chat_tokens_independently_checked",
+    "hotpotqa": "constructed_format_fixtures_only_official_download_returned_503",
+    "model_or_gpu_executed": false
+  }
 }

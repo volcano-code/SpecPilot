@@ -6,7 +6,7 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev14**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev15**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
 
 The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Its dev5 software baseline passed 721 tests on each of Python 3.11 and 3.12. Real SM120 model execution remains pending.
 
@@ -28,7 +28,9 @@ The dev13 [application comparison gate](docs/APPLICATION_COMPARISONS.md) freezes
 
 The dev14 [configuration release controller](docs/SERVICE_RELEASE.md) binds a replayed passing comparison to one source/image identity and two immutable private admission configurations. It verifies the baseline, attempts one candidate switch, and checks authenticated deployment identity plus actual per-tenant application probes. A failed candidate with a settled deployment operation triggers one bounded baseline restore, whose success requires new observations and completed probes; an unsettled activation remains unresolved. Public release evidence omits private configurations and payloads; independent replay reconstructs promotion, restoration or unresolved failure. A fixed hosted Compose adapter exercises the real rollout and recovery path. These observations do not attest a remote supply chain or authorize unrelated images.
 
-For later real-model application evaluation, the [dataset preparation guide](docs/application_datasets.md) lists three small official downloads, fixed revisions where available, licenses and checksums, with files staged under `/data/SpecPilot_Development/datasets/raw`. Raw dataset preparation is separate from the cloud release fixture and from target-tokenizer/chat-template adaptation.
+The dev15 [private dataset preparation path](docs/APPLICATION_DATASET_PREPARATION.md) adapts local HumanEval+ JSONL and HotpotQA distractor JSON into existing application plans with separate evaluation labels. It verifies source hashes, groups the complete source corpus before splitting, fixes a source-balanced sample before filtering, and counts complete chat inputs with an offline, hash-bound tokenizer and generation prefix. It retains every proposed exclusion without truncation or replacement. Hotpot requests preserve every supplied paragraph and sentence; this adapter is a distractor reader, while the earlier lexical retrieval builder remains a separate component. A valid preparation with no eligible requests retains diagnostics and creates no runnable plan.
+
+The real HumanEval+ file has been checked at its pinned SHA256: 164 records / 11,452,868 bytes. Its plans and label mappings were independently compared to the source, and a second load of the frozen Qwen tokenizer reproduced every selected chat-input count. The Hotpot adapter has separate constructed-schema fixture coverage; the official download returned HTTP 503, so no full official Hotpot dataset qualification is claimed. These are CPU data/tokenizer checks, with no model execution or content-quality result. The [download guide](docs/application_datasets.md) retains official sources, licenses and checksums; the [executable example](examples/application_dataset_humaneval.json) uses local paths under `/data/SpecPilot_Development`. LongBench v2 remains a later adapter.
 
 | Area | Implemented scope |
 | --- | --- |
@@ -49,6 +51,7 @@ For later real-model application evaluation, the [dataset preparation guide](doc
 | Application integration | Verified text-chat client, coding/RAG preparation, fixed offered demand, planned-arrival deadlines, per-tenant/workload SLO reports and client/gateway correlation |
 | Application regression review | Predeclared paired deployment runs, complete request/run coverage, observed admission identity, group SLO floors and run-level uncertainty; no automatic deployment |
 | Configuration release | Comparison-bound candidate preparation, private immutable bindings, bounded switch/restore, observed per-tenant probes and independent outcome replay; fixed hosted Compose adapter |
+| Application dataset preparation | Hash-checked HumanEval+/HotpotQA adapters, all-source input/document grouping, frozen sample without replacements, offline chat token counting and private plan/label/audit bundles; official Hotpot full-file validation remains pending |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
@@ -81,6 +84,11 @@ python scripts/validate_package.py
 
 Core tools and CLI help use Python's standard library; NumPy supplies optional learning tests. The service extra adds pinned HTTPX and Uvicorn for actual asynchronous HTTP serving. Use a separate service/development environment: its dependency versions are distinct from the frozen 207-package engine environment. These software-regression commands do not install SGLang, import CUDA libraries, download model weights, or allocate GPU memory. The separate engine-qualification workflow installs the real engine dependencies and checks CPU/native behavior without model inference.
 
+For real local tokenizer preparation, install the pinned `data` extra in the
+service/development environment and follow the [dataset commands](docs/APPLICATION_DATASET_PREPARATION.md).
+Dataset validation and CLI help do not require Transformers; preparing a formal
+plan requires verified local tokenizer assets and the exact declared dependencies.
+
 ### Check an engine environment
 
 Run with that environment's interpreter:
@@ -110,6 +118,7 @@ The two Phase 1 manifests are candidate identity contracts. The modern adapter c
 - [Repeated deployment comparisons and SLO regression gates](docs/APPLICATION_COMPARISONS.md)
 - [Configuration release, observed rollout and baseline recovery](docs/SERVICE_RELEASE.md)
 - [Application dataset downloads and evaluation boundaries](docs/application_datasets.md)
+- [Private raw-data adaptation, chat counting and split audits](docs/APPLICATION_DATASET_PREPARATION.md)
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
 - [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)

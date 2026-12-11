@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "id": "humanevalplus",
+      "adapter": "humanevalplus",
+      "path": "/data/SpecPilot_Development/datasets/raw/humanevalplus/test.jsonl",
+      "sha256": "908377f1daf28dcb36846db73a5662b2e05a9907407c2696c89ad9d3b0b04492",
+      "source_url": "https://huggingface.co/datasets/evalplus/humanevalplus/resolve/d32357cf319e50e9c8d8dab5ea876c72b0fd321b/test.jsonl",
+      "revision": "d32357cf319e50e9c8d8dab5ea876c72b0fd321b",
+      "license": "Apache-2.0",
+      "sha256_origin": "upstream"
+    }
+  ],
+  "tokenizer": {
+    "backend": "transformers",
+    "path": "/data/SpecPilot_Development/tokenizers/qwen38",
+    "model_id": "nvidia/Qwen3.8-27B-NVFP4",
+    "revision": "482ca0f3832238542f8f5295dde86b5f22711d80",
+    "files": {
+      "tokenizer.json": {
+        "sha256": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3"
+      },
+      "tokenizer_config.json": {
+        "sha256": "e5d078b00e6c1223b32444db8c1001dc71d86ceef8ee706b5bf084c3a43a1f9c"
+      },
+      "chat_template.jinja": {
+        "sha256": "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041"
+      }
+    },
+    "transformers_version": "5.19.0",
+    "tokenizers_version": "0.23.2",
+    "chat_template_sha256": "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    }
+  },
+  "model": "specpilot-target",
+  "split": {
+    "seed": 15,
+    "tune_percent": 20
+  },
+  "selection": {
+    "split": "evaluation",
+    "max_requests": 128
+  },
+  "request": {
+    "tenant": "evaluation",
+    "arrival_interval_s": 0.25,
+    "max_tokens": 256,
+    "deadline_s": 60,
+    "slo": {
+      "ttft_s": 5,
+      "gap_s": 2,
+      "e2e_s": 60
+    }
+  },
+  "budgets": {
+    "context_tokens": 4096,
+    "max_input_tokens": 3840,
+    "max_request_bytes": 1048576
+  },
+  "max_concurrency": 4
+}

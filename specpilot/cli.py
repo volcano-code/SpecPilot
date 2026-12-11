@@ -89,6 +89,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     application = commands.add_parser("application", help="Prepare, run and replay coding/RAG application workloads")
     application_commands = application.add_subparsers(dest="application_command", required=True)
+    application_dataset = application_commands.add_parser("dataset", help="Prepare private source-pinned chat plans with separate evaluation labels")
+    application_dataset_commands = application_dataset.add_subparsers(dest="application_dataset_command", required=True)
+    application_dataset_prepare = application_dataset_commands.add_parser("prepare", help="Adapt local HumanEval+/HotpotQA with a pinned local chat tokenizer")
+    application_dataset_prepare.add_argument("--config", required=True, help="Private source, tokenizer, split and request recipe")
+    application_dataset_prepare.add_argument("--output", required=True, help="New private bundle directory; never replaces existing data")
+    application_dataset_prepare.add_argument("--allow-fixture", action="store_true", help="Explicitly allow labelled software fixtures")
+    application_dataset_validate = application_dataset_commands.add_parser("validate", help="Verify private bundle integrity, splits, budgets and label mapping without loading a tokenizer")
+    application_dataset_validate.add_argument("--dataset", required=True)
+    application_dataset_validate.add_argument("--allow-fixture", action="store_true")
     application_prepare = application_commands.add_parser("prepare", help="Build a private text-chat plan from coding tasks and a local document corpus")
     application_prepare.add_argument("--tasks", required=True, help="Private bounded task/corpus JSON")
     application_prepare.add_argument("--output", required=True, help="New private plan file; never replaces an existing file")
@@ -472,6 +481,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _run(args: argparse.Namespace) -> int:
     if args.command == "application":
+        if args.application_command == "dataset":
+            from .application_dataset import prepare_application_dataset, validate_application_dataset
+            if args.application_dataset_command == "prepare":
+                result = prepare_application_dataset(args.config, args.output, allow_fixture=args.allow_fixture)
+            else:
+                result = validate_application_dataset(args.dataset, allow_fixture=args.allow_fixture)
+            _emit(result)
+            return 0 if result["plan_ready"] else 1
         if args.application_command == "experiment":
             from .application_experiment import (load_application_protocol, load_experiment_connections,
                 replay_application_experiment, run_application_experiment, validate_application_protocol)

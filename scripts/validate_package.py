@@ -98,6 +98,8 @@ def main() -> int:
                 ["-m", "specpilot", "service", "validate", "--config",
                  str(ROOT / "configs/service_local.json")],
                 ["-m", "specpilot", "application", "run", "--help"],
+                ["-m", "specpilot", "application", "dataset", "prepare", "--help"],
+                ["-m", "specpilot", "application", "dataset", "validate", "--help"],
                 ["-m", "specpilot", "application", "prepare", "--tasks",
                  str(ROOT / "examples/application_tasks.json"), "--output", str(Path(scratch) / "application-plan.json")],
                 ["-m", "specpilot", "application", "validate", "--plan", str(Path(scratch) / "application-plan.json")],
@@ -121,6 +123,7 @@ def main() -> int:
                  "from specpilot import service_managed, service_metrics, service_logs; "
                  "from specpilot import service_stack, service_monitoring, service_soak; "
                  "from specpilot import application, application_client, application_workload; "
+                 "from specpilot import application_dataset, application_sources, application_tokenizer; "
                  "from specpilot import application_comparison, application_experiment, service_release; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "

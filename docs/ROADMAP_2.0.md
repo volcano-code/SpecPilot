@@ -6,8 +6,10 @@
 
 Independent software development continues on hosted CPU runners while the M1
 hardware gates remain pending. The current sequence is client/runtime observation,
-service admission and deadlines, authenticated tenant controls, then deployment
-and experiment integration.
+service admission and deadlines, authenticated tenant controls, deployment and
+experiment integration, and private real-dataset preparation. The next application
+increment is private response capture and content-quality evaluation, alongside
+explicit binding to the actual model service.
 Hardware-dependent behavior receives separate validation on the intended device;
 the pending GPU gate does not stop the independent cloud implementation work.
 
@@ -110,6 +112,8 @@ Do not describe upstream functionality as original SpecPilot work.
 ### M8 — Real workloads and evaluation (Weeks 8–9)
 - Dev12 adds [application clients and SLO accounting](APPLICATION_WORKLOADS.md): actual authenticated text-chat transport, coding-assistance and bounded local retrieval builders, private task plans, fixed arrivals, client queue expiry, body-free replay and all-offered per-tenant/workload reports. Its hosted deployment protocol reconciles client and gateway observations under overload and partial failures. This establishes client integration/accounting with synthetic responses, not model answer quality or an autonomous tool-calling agent.
 - Dev13 adds [paired application deployment comparisons](APPLICATION_COMPARISONS.md): frozen numeric treatment policies, one private workload snapshot, predeclared balanced run order, authenticated before/after admission observations, complete planned-pair replay and per-tenant/workload SLO regression gates. A hosted protocol switches actual immutable configurations for five matched pairs. Bootstrap uncertainty remains exploratory; application/server restart evidence does not establish reset model caches, GPU state or real-model performance.
+- Dev15 implements [private dataset adaptation](APPLICATION_DATASET_PREPARATION.md): strict source-hash verification for HumanEval+ and HotpotQA, separate labels, input-derived connected components across every source before splitting, source round-robin sampling before budget exclusions without replacements, and local chat-template token counts including generation framing and output reserve. Complete contexts are preserved; Hotpot is a distractor-reader workload rather than a call to the earlier lexical retriever. Private plan/labels/audit/manifest files are published together, and an empty eligible set retains diagnostics without a runnable plan. The real pinned 164-record HumanEval+ file and frozen Qwen tokenizer have independent source-to-plan and token-count checks. Official Hotpot retrieval returned HTTP 503; constructed Hotpot fixtures do not qualify the official full dataset.
+- Next application work: bounded private response capture correlated to planned requests; separately versioned code/QA/citation quality evaluation; actual model/engine/template identity binding and small real-model smoke before fixed-load comparisons. Code evaluation requires its own isolated executor; data preparation never executes dataset tests.
 - Integrate one AI Coding/Agent app and one RAG workload.
 - Compare tuned native SGLang, target-only, fixed speculative action and native adaptive.
 - Optional vLLM comparison on matched hardware/workload; label cross-engine differences.
@@ -132,12 +136,14 @@ Targets such as +10% goodput or <=2% telemetry overhead are hypotheses, not achi
 The cloud application path now includes repeated deployment comparisons,
 SLO regression decisions and a comparison-bound configuration rollout/restore
 controller. The comparison remains a recommendation until a caller explicitly
-executes the release controller with an owned deployment adapter. The next
-application increment is immutable real-dataset adaptation: private chat plans,
-separate evaluation labels, tokenizer-aware length selection, source-group
-separation and retained preparation manifests. The [download guide](application_datasets.md)
-prepares the raw inputs; it does not imply those formats are already accepted by
-the application CLI. Model-quality, engine/GPU execution, public certificate
+executes the release controller with an owned deployment adapter. Dev15 now adds
+private source-pinned chat plans, separate evaluation labels, offline tokenizer
+counting, complete-source grouping and retained preparation manifests. Its
+`application dataset prepare` command consumes an explicit local recipe; raw
+downloads and the reference catalog are not direct `--tasks` inputs. The next
+application increment is private model-output collection, independently scored
+content quality and actual model-service identity binding. Model-quality,
+engine/GPU execution, public certificate
 operations and external notification-delivery gates remain separate. The accepted
 dev11 two-hour result remains bound to its tested source revision; ordinary PRs
 run the bounded rehearsal and application/comparison/release gates.

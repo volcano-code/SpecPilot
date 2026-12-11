@@ -52,6 +52,10 @@ def main() -> int:
         "github_ci_executed": os.environ.get("GITHUB_ACTIONS") == "true",
         "performance_speedup_measured": False,
         "fixture_data_is_performance_evidence": False,
+        "application_dataset_preparation": {
+            "software_contracts_in_suite": True,
+            "official_data_and_frozen_tokenizer_qualification": "separate_application_data_workflow",
+        },
         "sglang_source_reference": "v0.5.22",
         "source_patch_apply_revert_executed_on_fixture": True,
         "upstream_controller_executed_with_cpu_resources": True,
