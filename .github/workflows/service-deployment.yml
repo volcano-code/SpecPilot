@@ -1,0 +1,81 @@
+name: Service container acceptance
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: service-deployment-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  container:
+    name: Linux CPU service deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SPECPILOT_CI_ROOT: ci-results/service-deployment
+      SPECPILOT_DEPLOYMENT_ARTIFACT: service-deployment-${{ github.run_id }}-${{ github.run_attempt }}
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and exercise the actual hardened container
+        id: acceptance
+        run: |
+          python scripts/validate_service_deployment.py \
+            --output-dir "$SPECPILOT_CI_ROOT"
+      - name: Check the completed privacy scan and artifact hashes
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_service_deployment.py \
+            --verify-artifacts "$SPECPILOT_CI_ROOT"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain sanitized evidence for this execution
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SPECPILOT_DEPLOYMENT_ARTIFACT }}
+          path: ${{ env.SPECPILOT_CI_ROOT }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe the observed acceptance scope
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Service container acceptance
+          This job builds the service wheel into a real Linux container and uses
+          a synthetic loopback HTTP/SSE upstream on the runner. It checks the
+          installed version and package inventory, image/source/base identities,
+          non-root execution, a read-only root filesystem and configuration,
+          capabilities, readiness, bearer roles, aggregate Prometheus metrics,
+          bounded operational log rotation, SIGTERM cleanup, exclusive state
+          ownership, and a fresh audit run after restarting the same container.
+          Closed body-free captures are replayed by the installed image and host.
+
+          An upload is allowed only after the validator completes its credential
+          and content-canary scan and the separate step verifies artifact hashes.
+          Private keys, configuration and raw container output are ephemeral and
+          kept outside the uploaded directory. Evidence is retained for 14 days.
+          A failed validator remains a failed job even when sanitized diagnostics
+          can be uploaded. A cancelled or interrupted scan cannot authorize upload.
+
+          This is a short CPU deployment acceptance run. It performs no SGLang
+          installation, model download, GPU execution, throughput qualification,
+          multi-hour soak, public TLS deployment or production certification.
+          The observed base digest and installed package versions are recorded;
+          the dependency graph is not fully locked or claimed bit-reproducible.
+          TEXT

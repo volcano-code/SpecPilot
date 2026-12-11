@@ -1,0 +1,84 @@
+name: Private outputs and application quality
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: application-quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  application-quality:
+    name: Actual HTTP capture and independent quality accounting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SPECPILOT_QUALITY_EVIDENCE: ci-results/application-quality
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the isolated HTTP client dependencies
+        run: |
+          python -m pip install --disable-pip-version-check '.[service]'
+      - name: Check output capture, scoring and upload boundaries
+        run: |
+          python -m unittest tests.test_application_outputs tests.test_application_outputs_adversarial tests.test_application_quality tests.test_application_quality_acceptance -v
+      - name: Exercise actual HTTP responses and independently verify every score
+        id: acceptance
+        run: |
+          python scripts/validate_application_quality.py --output-dir "$SPECPILOT_QUALITY_EVIDENCE"
+      - name: Verify the closed public artifact set and source bindings
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_application_quality.py --verify-artifacts "$SPECPILOT_QUALITY_EVIDENCE"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain public numeric capture and quality evidence
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-quality-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.SPECPILOT_QUALITY_EVIDENCE }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe capture and scoring qualification
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Private output and application quality
+          Eleven fixed software requests use an actual loopback HTTP/SSE server:
+          ten QA requests and one coding request. The server supplies known
+          complete, malformed, truncated, missing-DONE, HTTP-error, output-limit
+          and deadline cases. It compares every actual request with the prepared
+          input projection, including label and credential boundaries.
+
+          Private response bytes are reconciled with transport facts and the
+          prepared dataset. A separate reference computation checks every
+          offered QA row and all twelve answer/support/joint metrics. Failures
+          stay in the denominator. Coding output is collected without executing
+          it and does not receive an invented correctness or pass@1 score.
+
+          Only a closed numeric summary and integrity seal are uploaded. The
+          verifier checks the exact file set and current public source hashes;
+          private prompts, labels, generated text, service aliases, credentials
+          and private request fingerprints remain in temporary private storage.
+          A valid diagnostic upload does not convert a failed execution to pass.
+
+          This is software validation with constructed responses, not official
+          benchmark accuracy, citation entailment, real-model generation, model
+          identity attestation, GPU execution or an inference speedup claim.
+          TEXT

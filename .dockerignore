@@ -1,0 +1,13 @@
+# Deny by default. Runtime files, keys, Git metadata, fixtures and model assets
+# never belong in the service build context, including when building manually.
+**
+!Dockerfile
+!.dockerignore
+!pyproject.toml
+!README.md
+!LICENSE
+!specpilot/
+!specpilot/*.py
+!specpilot/integrations/
+!specpilot/integrations/*.py
+!specpilot/integrations/UPSTREAM_LICENSE

@@ -1,0 +1,164 @@
+{
+  "schema_version": 1,
+  "kind": "model",
+  "repo": "nvidia/Qwen3.8-27B-NVFP4",
+  "revision": "482ca0f3832238542f8f5295dde86b5f22711d80",
+  "origin": "model_huggingface_tree",
+  "scope": "repository_files",
+  "source_prefix": "",
+  "complete": true,
+  "files": [
+    {
+      "path": ".gitattributes",
+      "size": 1570,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "52373fe24473b1aa44333d318f578ae6bf04b49b"
+      }
+    },
+    {
+      "path": ".quant_summary.txt",
+      "size": 318035,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "2a2ef113b929b7e7d844581d2c12bd22d30e859f"
+      }
+    },
+    {
+      "path": "LICENSE",
+      "size": 11544,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "f938136e3adacfd92be087f6e113b5d6d97f678f"
+      }
+    },
+    {
+      "path": "README.md",
+      "size": 9578,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "c4e22c51dba23612958db6dd69e75601b9b83036"
+      }
+    },
+    {
+      "path": "chat_template.jinja",
+      "size": 8952,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "c0c686f9c38d70d179fb7b5f5aa7530bc913dda3"
+      }
+    },
+    {
+      "path": "config.json",
+      "size": 87506,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "da0edbc058d6042ec194d2b2b32d387cd03aed89"
+      }
+    },
+    {
+      "path": "generation_config.json",
+      "size": 214,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "a7aa1d4c0c810fe5ff734273172c674ef3200f54"
+      }
+    },
+    {
+      "path": "hf_quant_config.json",
+      "size": 53760,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "530c747d59149c638e581054ab39d0a961363d11"
+      }
+    },
+    {
+      "path": "merges.txt",
+      "size": 3353259,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "a494e019ca1502219fd0128658b979e5f05ae8e8"
+      }
+    },
+    {
+      "path": "model-00001-of-00003.safetensors",
+      "size": 9965652544,
+      "digest": {
+        "algorithm": "sha256",
+        "value": "7d0fd155118901373eb0fd13ed3aae68f95be747bc205be72ebc41739c25ee80"
+      }
+    },
+    {
+      "path": "model-00002-of-00003.safetensors",
+      "size": 9985757064,
+      "digest": {
+        "algorithm": "sha256",
+        "value": "98a7e9486baa860c792c9463a770cb9d017696bdd17606300a5b9334149f4c27"
+      }
+    },
+    {
+      "path": "model-00003-of-00003.safetensors",
+      "size": 1970287672,
+      "digest": {
+        "algorithm": "sha256",
+        "value": "0506ad35dc21469708e7813bd76c592cef08bd0317b4a1fe899745ebe2435271"
+      }
+    },
+    {
+      "path": "model.safetensors.index.json",
+      "size": 214866,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "146d8eb292e9ffbfe4865b665069784720e57662"
+      }
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 390,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "2ea84a437d448ff71b08df68fdd949d5cc4ebb64"
+      }
+    },
+    {
+      "path": "processor_config.json",
+      "size": 1191,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "33818c7f9e991ad735fd240209f4fa73e6c28c50"
+      }
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 12809320,
+      "digest": {
+        "algorithm": "sha256",
+        "value": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3"
+      }
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 1121,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "77053000a771610a7c97f7b1f06fdb03aa357128"
+      }
+    },
+    {
+      "path": "video_preprocessor_config.json",
+      "size": 385,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "3ba673a5ad7d4d13f54155ecd38b2a94a6dac8fe"
+      }
+    },
+    {
+      "path": "vocab.json",
+      "size": 6722759,
+      "digest": {
+        "algorithm": "git_blob_sha1",
+        "value": "0aa0ce0658d60ac4a5d609f4eadb0e8e43514176"
+      }
+    }
+  ]
+}

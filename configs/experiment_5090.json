@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "engine_config": "engine_5090_bridge.json",
+  "dataset": "../data/gsm8k-prepared",
+  "pristine_python": "../.venv-pristine/bin/python",
+  "patched_python": "../.venv-patched/bin/python",
+  "seed": 5090,
+  "repetitions": 3,
+  "calibration_repetitions": 1,
+  "requests_per_run": 32,
+  "calibration_requests": 32,
+  "max_tokens": 128,
+  "warmup_requests": 8,
+  "slo": {"ttft_s": 2.0, "gap_s": 0.2},
+  "timeout_s": 120,
+  "startup_timeout_s": 900,
+  "conditions": [
+    {"id": "short-steady-c1", "length_bucket": "1-128", "kind": "steady", "rate": 0.5, "max_workers": 1},
+    {"id": "short-step-c4", "length_bucket": "1-128", "kind": "step", "rate": 0.5, "max_workers": 4},
+    {"id": "short-burst-c4", "length_bucket": "1-128", "kind": "burst", "rate": 0.5, "max_workers": 4},
+    {"id": "medium-steady-c1", "length_bucket": "129-256", "kind": "steady", "rate": 0.5, "max_workers": 1},
+    {"id": "medium-step-c4", "length_bucket": "129-256", "kind": "step", "rate": 0.5, "max_workers": 4},
+    {"id": "medium-burst-c4", "length_bucket": "129-256", "kind": "burst", "rate": 0.5, "max_workers": 4}
+  ],
+  "native_candidates": [
+    {"id": "default", "config": "adaptive_5090.json"},
+    {"id": "responsive", "config": "adaptive_5090_responsive.json"},
+    {"id": "conservative", "config": "adaptive_5090_conservative.json"}
+  ],
+  "policy": {
+    "history_alpha": 0.2,
+    "fallback_step": 1,
+    "min_support": 3,
+    "max_uncertainty": 0.5,
+    "min_dwell_rounds": 4,
+    "switch_penalty_ms": 0,
+    "min_relative_gain": 0.03
+  }
+}

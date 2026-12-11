@@ -1,0 +1,127 @@
+{
+  "campaigns": [
+    {
+      "adapter": "humanevalplus",
+      "group_disjoint": true,
+      "official_source": true,
+      "raw_records": 164,
+      "splits": [
+        {
+          "exact_input_projection_verified": true,
+          "independent_token_counts": 38,
+          "input_tokens_max": 372,
+          "input_tokens_min": 88,
+          "private_permissions_verified": true,
+          "selected_groups": 38,
+          "selected_requests": 38,
+          "separate_labels_verified": true,
+          "source_records": 164,
+          "split": "tune",
+          "status_counts": {
+            "other_split": 126,
+            "selected": 38
+          }
+        },
+        {
+          "exact_input_projection_verified": true,
+          "independent_token_counts": 126,
+          "input_tokens_max": 452,
+          "input_tokens_min": 88,
+          "private_permissions_verified": true,
+          "selected_groups": 126,
+          "selected_requests": 126,
+          "separate_labels_verified": true,
+          "source_records": 164,
+          "split": "evaluation",
+          "status_counts": {
+            "other_split": 38,
+            "selected": 126
+          }
+        }
+      ]
+    },
+    {
+      "adapter": "hotpotqa",
+      "group_disjoint": true,
+      "official_source": false,
+      "raw_records": 4,
+      "splits": [
+        {
+          "exact_input_projection_verified": true,
+          "independent_token_counts": 2,
+          "input_tokens_max": 223,
+          "input_tokens_min": 223,
+          "private_permissions_verified": true,
+          "selected_groups": 1,
+          "selected_requests": 2,
+          "separate_labels_verified": true,
+          "source_records": 4,
+          "split": "tune",
+          "status_counts": {
+            "other_split": 2,
+            "selected": 2
+          }
+        },
+        {
+          "exact_input_projection_verified": true,
+          "independent_token_counts": 2,
+          "input_tokens_max": 223,
+          "input_tokens_min": 223,
+          "private_permissions_verified": true,
+          "selected_groups": 1,
+          "selected_requests": 2,
+          "separate_labels_verified": true,
+          "source_records": 4,
+          "split": "evaluation",
+          "status_counts": {
+            "other_split": 2,
+            "selected": 2
+          }
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "jinja2": "3.1.6",
+    "tokenizers": "0.23.2",
+    "transformers": "5.19.0"
+  },
+  "elapsed_s": 9.729776,
+  "errors": [],
+  "gpu_validated": false,
+  "hotpot_official_validation": "not_performed_input_unavailable_fixture_separate",
+  "model_executed": false,
+  "performance_claims_allowed": false,
+  "private_content_included": false,
+  "public_inputs": {
+    "humanevalplus": {
+      "bytes": 11452868,
+      "operation": "reused",
+      "pinned_identity_verified": true,
+      "records": 164
+    },
+    "tokenizer": {
+      "bytes": 12819393,
+      "files": 3,
+      "pinned_identity_verified": true
+    }
+  },
+  "python_version": "3.12.16",
+  "safe_to_upload": true,
+  "schema_version": 1,
+  "source_code_sha256": {
+    ".github/workflows/application-data.yml": "f3e8394a8154f90fbcbb8452bb3f5f2da040d630566fc60a562d97032b643878",
+    "configs/application_dataset_sources.json": "93012756a4666530b0ceb058a5623c5ab5055e55f843522a31ebd50f0edd2bbf",
+    "environment/phase1/model/inventory.json": "4727dc55c8ed81362e98cc02ee31a6675591542ee4a8f70711b6098e5e212ada",
+    "pyproject.toml": "28039caff5cb236991a2e7ec440727bbc64b1a7788a08bd9397bed4c40c755a2",
+    "scripts/validate_application_dataset.py": "3958f160645242b9e29461449991b3c64d1b6f8331c10701842cd4df9ef75e31",
+    "specpilot/application_client.py": "c44d2658e644fed9d1b35ad51f1466cdde4eba00b859d2cd1c6168c0bb921a24",
+    "specpilot/application_dataset.py": "0e9addc4a338255dc02e16b22844ca7472007a881f940160d80e05722899f4ce",
+    "specpilot/application_quality.py": "9dff8c93b21ab83c2648fb270bd69c63453271f7c1f89da204ee65b7fc006d88",
+    "specpilot/application_sources.py": "ced38e6011d420492bedfb2e4f43439dd806af92e1e2177b6fbeb8d897dfa715",
+    "specpilot/application_tokenizer.py": "d635e59acd35d65de5b53263a9e3356da3942e98c2b4b1fbb280b6680c16f415",
+    "specpilot/application_workload.py": "c54652ce354ac48d7e8b05db76a96fd102c131f55a8120ee7fbce69440a70fb9"
+  },
+  "status": "passed",
+  "validator": "real-tokenizer-application-dataset-cpu"
+}

@@ -1,0 +1,225 @@
+{
+  "schema_version": 1,
+  "operation": "fixed_wheel_packaging_conflict_investigation",
+  "observed_at_utc": "2026-12-03T13:03:35.354194+00:00",
+  "profile_id": "qwen38-target-only-sm120",
+  "manifest_sha256": "11ca4542e6552d281f44f1bb0042bdf372a0f0ff2fe084508955af6bbaaff164",
+  "lock_path": "environment/phase1/python312/requirements.lock",
+  "lock_sha256": "14f77d13b5a8ae3e5652a099733547f8517951ed86dbd5abf6453019bc4635b0",
+  "source_ci": {
+    "run_id": 47109641160,
+    "run_url": "https://github.com/volcano-code/SpecPilot/actions/runs/47109641160",
+    "audit_report_sha256": "6cec7ec0a6d71896dea11f20f1acf2fdd3e6c9a4b139eafcee3a85a033216360",
+    "verified_distributions": 206,
+    "expected_distributions": 207,
+    "blocking_distribution": "flashinfer-python",
+    "blocking_path": "build_backend.py",
+    "blocking_code": "size_mismatch",
+    "lock_and_manifest_match_investigated_inputs": true
+  },
+  "wheels": [
+    {
+      "distribution": "flashinfer-python",
+      "version": "0.7.2",
+      "filename": "flashinfer_python-0.7.2-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/04/7c/6d46e4f529186472929c4b05d006a39ef14649dcf7c8d5c98eed59a27f1d/flashinfer_python-0.7.2-py3-none-any.whl",
+      "sha256": "770550a0aa92b2f10e6c9a1f048dd43713f0f3bb6a12710186fcf8e4e9c99bd8",
+      "bytes": 65195219,
+      "retrieved_at_utc": "2026-12-03T13:03:27.574590+00:00",
+      "full_wheel_sha256_matches_committed_lock": true,
+      "archive_record_audit": {
+        "passed": true,
+        "record_path": "flashinfer_python-0.7.2.dist-info/RECORD",
+        "record_sha256": "5df50e9e2289e41c3d26d5ecd0ec9e188ff8a1d0c675df8860c69cc779e7efec",
+        "recorded_files": 10342,
+        "archive_regular_files": 10342,
+        "archive_directories": 0,
+        "hashed_files": 10341,
+        "hashed_bytes": 451478252,
+        "archive_paths_without_record": [],
+        "record_paths_without_archive_member": [],
+        "mismatches": []
+      },
+      "conflicting_member": {
+        "path": "build_backend.py",
+        "bytes": 48458,
+        "sha256": "54a69428da79de604d4b7d21d96cfa7574ca37c48191bcd391669af5cb28b20d",
+        "record_entry": [
+          "build_backend.py",
+          "sha256=VKaUKNp53mBNS30h2Wz6dXTKN8SBkbzTkWaa9csosg0",
+          "48458"
+        ],
+        "record_size_matches": true,
+        "record_digest_matches": true
+      },
+      "top_level_modules": [
+        "b12x",
+        "build_backend",
+        "build_utils",
+        "flashinfer"
+      ],
+      "static_python_review": {
+        "python_files": 3378,
+        "ast_parsed_files": 3378,
+        "ast_parse_failures": [],
+        "build_backend_imports": [],
+        "other_build_backend_text_references": [
+          {
+            "path": "flashinfer/moe_ep/backends/split/comm/nccl_ep/__init__.py",
+            "line": 101,
+            "classification": "text reference; use AST import results to distinguish imports"
+          },
+          {
+            "path": "flashinfer/moe_ep/backends/split/comm/nixl_ep/__init__.py",
+            "line": 9,
+            "classification": "text reference; use AST import results to distinguish imports"
+          },
+          {
+            "path": "flashinfer/moe_ep/backends/split/comm/nixl_ep/fleet.py",
+            "line": 68,
+            "classification": "text reference; use AST import results to distinguish imports"
+          },
+          {
+            "path": "flashinfer/moe_ep/core/validation/common.py",
+            "line": 26,
+            "classification": "text reference; use AST import results to distinguish imports"
+          }
+        ],
+        "claim_scope": "All shipped Python files were inspected for direct imports and literal importlib/__import__ references. Computed import names and runtime execution are not proved by static review."
+      },
+      "console_scripts_present": true,
+      "data_scheme_members": [],
+      "retained_archive": false,
+      "elapsed_s": 42.87234798899999
+    },
+    {
+      "distribution": "torch-c-dlpack-ext",
+      "version": "0.1.5",
+      "filename": "torch_c_dlpack_ext-0.1.5-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/e2/79/a914539b4785f3e44f891aa012a886edb8bc10fe081c440981c57543ce21/torch_c_dlpack_ext-0.1.5-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "e6f9da4bb9af70e27facc777458be62e10dbbbddda7672d16138db0553c5a524",
+      "bytes": 897846,
+      "retrieved_at_utc": "2026-12-03T13:02:51.324474+00:00",
+      "full_wheel_sha256_matches_committed_lock": true,
+      "archive_record_audit": {
+        "passed": true,
+        "record_path": "torch_c_dlpack_ext-0.1.5.dist-info/RECORD",
+        "record_sha256": "392aea6b536963ad3fadda4290090b8ee1d903e34478d2b0f573abee3a406f90",
+        "recorded_files": 21,
+        "archive_regular_files": 21,
+        "archive_directories": 3,
+        "hashed_files": 20,
+        "hashed_bytes": 2208242,
+        "archive_paths_without_record": [],
+        "record_paths_without_archive_member": [],
+        "mismatches": []
+      },
+      "conflicting_member": {
+        "path": "build_backend.py",
+        "bytes": 3802,
+        "sha256": "59480145c7bb8be2bb86d4dda092763953d22d550056ff03bfe704b5af204f89",
+        "record_entry": [
+          "build_backend.py",
+          "sha256=WUgBRce7i-K7htTdoJJ2OVPSLVUAVv8Dv-cEta8gT4k",
+          "3802"
+        ],
+        "record_size_matches": true,
+        "record_digest_matches": true
+      },
+      "top_level_modules": [
+        "build_backend",
+        "torch_c_dlpack_ext"
+      ],
+      "static_python_review": {
+        "python_files": 3,
+        "ast_parsed_files": 3,
+        "ast_parse_failures": [],
+        "build_backend_imports": [],
+        "other_build_backend_text_references": [],
+        "claim_scope": "All shipped Python files were inspected for direct imports and literal importlib/__import__ references. Computed import names and runtime execution are not proved by static review."
+      },
+      "console_scripts_present": false,
+      "data_scheme_members": [],
+      "retained_archive": false,
+      "elapsed_s": 6.617940084000111
+    }
+  ],
+  "conflict": {
+    "relative_install_path": "build_backend.py",
+    "owners": [
+      "flashinfer-python==0.7.2",
+      "torch-c-dlpack-ext==0.1.5"
+    ],
+    "declared_bytes_differ": true,
+    "declared_sha256_differ": true,
+    "classification": "upstream top-level build backend namespace collision; original wheel RECORDs are individually self-consistent",
+    "installed_winner_inferred": "torch-c-dlpack-ext==0.1.5",
+    "inference_basis": "Its full installed RECORD audit passed, while flashinfer-python had exactly one size mismatch at the same path. The original CI report did not separately retain this installed member SHA256."
+  },
+  "runtime_review": {
+    "flashinfer_runtime_imports_build_backend_observed": false,
+    "torch_c_dlpack_runtime_imports_build_backend_observed": false,
+    "torch_c_dlpack_entry_modules": [
+      "torch_c_dlpack_ext/__init__.py",
+      "torch_c_dlpack_ext/core.py"
+    ],
+    "torch_c_dlpack_native_library_location": "Path(core.__file__).parent / version-specific libtorch_c_dlpack_addon_*.so",
+    "torch_c_dlpack_native_loading_policy": "Returns early when torch.Tensor already exposes a C DLPack exchange API; otherwise selects a package-local library for Torch major/minor and CPU/CUDA. This investigation did not execute that loader.",
+    "no_source_build_or_engine_import_performed": true
+  },
+  "official_release_observation": {
+    "observed_at_utc": "2026-12-03T13:03:35.344021+00:00",
+    "public_api_url": "https://pypi.org/pypi/torch-c-dlpack-ext/json",
+    "project_url": "https://pypi.org/project/torch-c-dlpack-ext/",
+    "latest_version": "0.1.5",
+    "available_release_versions": [
+      "0.1.0",
+      "0.1.1",
+      "0.1.2",
+      "0.1.3",
+      "0.1.4",
+      "0.1.5"
+    ],
+    "published_version_newer_than_0_1_5_observed": false,
+    "scope": "PyPI published releases only; not a statement about unpublished upstream branches."
+  },
+  "remediation_constraints": {
+    "preserve_original_wheel_bytes_and_record": true,
+    "do_not_ignore_or_rewrite_failed_record_entry": true,
+    "prefer_isolating_smaller_distribution": "torch-c-dlpack-ext==0.1.5",
+    "isolation_size_reason": {
+      "torch_c_dlpack_wheel_bytes": 897846,
+      "flashinfer_wheel_bytes": 65195219
+    },
+    "pip_or_uv_metadata_visibility_must_be_verified": true,
+    "in_process_runtime_package_imports_must_be_verified": true,
+    "full_207_distribution_audit_must_pass_after_any_layout_change": true,
+    "dropping_torch_c_dlpack_would_break_declared_dependencies": true
+  },
+  "scope": {
+    "network_used": true,
+    "model_weights_downloaded": false,
+    "installed_environment_changed": false,
+    "gpu_execution_verified": false,
+    "independent_attestation_verified": false,
+    "only_original_wheel_sha256_and_internal_record_agreement_verified": true
+  },
+  "dependency_requirement_observations": {
+    "observed_at_utc": "2026-12-03T13:05:24.389615+00:00",
+    "scope": "Version-specific public PyPI JSON metadata; these observations do not add or remove any locked dependency.",
+    "requirements": [
+      {
+        "distribution": "quack-kernels",
+        "version": "0.6.5",
+        "metadata_url": "https://pypi.org/pypi/quack-kernels/0.6.5/json",
+        "requirement": "torch-c-dlpack-ext"
+      },
+      {
+        "distribution": "tilelang",
+        "version": "0.1.12",
+        "metadata_url": "https://pypi.org/pypi/tilelang/0.1.12/json",
+        "requirement": "torch-c-dlpack-ext; python_version < \"3.14\""
+      }
+    ]
+  }
+}

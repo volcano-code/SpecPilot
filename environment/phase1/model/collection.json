@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "operation": "collect_phase1_inventory",
+  "kind": "model",
+  "status": "collected",
+  "passed": true,
+  "started_at_utc": "2026-12-03T07:59:13.703790+00:00",
+  "finished_at_utc": "2026-12-03T07:59:13.965369+00:00",
+  "metadata_only": true,
+  "model_weights_downloaded": false,
+  "source_contents_downloaded": false,
+  "local_files_verified": false,
+  "source_independently_attested": false,
+  "gpu_execution_verified": false,
+  "performance_claims_allowed": false,
+  "sources": [
+    {
+      "url": "https://huggingface.co/api/models/nvidia/Qwen3.8-27B-NVFP4/revision/482ca0f3832238542f8f5295dde86b5f22711d80",
+      "bytes": 31721,
+      "response_sha256": "d23e2ce63986852ef1c1254f20766ba1a401f7f68f08016654283cd50c8e46c5"
+    },
+    {
+      "url": "https://huggingface.co/api/models/nvidia/Qwen3.8-27B-NVFP4/tree/482ca0f3832238542f8f5295dde86b5f22711d80?recursive=true&expand=false&limit=1000",
+      "bytes": 2834,
+      "response_sha256": "4c7409ce555bb1c66683452fb5faf63a2c37a29f844e7d04f2d0c5e4f9c6f9f7"
+    }
+  ],
+  "manifest_sha256": "11ca4542e6552d281f44f1bb0042bdf372a0f0ff2fe084508955af6bbaaff164",
+  "repo": "nvidia/Qwen3.8-27B-NVFP4",
+  "revision": "482ca0f3832238542f8f5295dde86b5f22711d80",
+  "inventory_sha256": "ac77b4ebf19f40966453c6bb0e4a25c41a2dc2995627f5ef7b0be183dafd2f55",
+  "inventory_file": "inventory.json",
+  "file_count": 19,
+  "total_file_bytes": 21945291730
+}

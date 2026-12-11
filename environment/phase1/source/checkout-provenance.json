@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "operation": "checkout_source_identity",
+  "repository": "sgl-project/sglang",
+  "expected_revision": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+  "observed_revision": "297e54fd105e974cdf401e5b4d20253a22c16f90",
+  "checkout_identity_verified": true,
+  "scope": "all_tracked_python_source_files",
+  "source_prefix": "python/sglang/",
+  "inventory_sha256": "f3b63dd0c7a93c1b66bb0db5ceef47dfa951fd90c397bbc89f9b5891b90b2a65",
+  "expected_file_count": 4809,
+  "sparse_checkout": {
+    "cone_mode": false,
+    "requested_patterns": [
+      "/python/sglang/",
+      "!/python/sglang/multimodal_gen/.claude/skills"
+    ],
+    "observed_patterns": [
+      "/python/sglang/",
+      "!/python/sglang/multimodal_gen/.claude/skills"
+    ],
+    "excluded_non_python_alias": "python/sglang/multimodal_gen/.claude/skills",
+    "excluded_alias_absent": true,
+    "reason": "Pinned directory symlink aliases .agents/skills; its tracked Python files remain selected."
+  },
+  "workflow": {
+    "GITHUB_REPOSITORY": "volcano-code/SpecPilot",
+    "GITHUB_SHA": "5135205cf37ff385ec812bd67a8c2818c6b17727",
+    "GITHUB_RUN_ID": "47062454305",
+    "GITHUB_RUN_ATTEMPT": "1"
+  },
+  "source_bytes_verified": false,
+  "installed_wheel_verified": false,
+  "gpu_execution_verified": false
+}

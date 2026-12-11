@@ -1,0 +1,121 @@
+name: Service sustained operation acceptance
+on:
+  push:
+    branches: ['acceptance/service-soak-*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Short rehearsal or measured two-hour acceptance'
+        required: true
+        default: rehearsal
+        type: choice
+        options:
+          - rehearsal
+          - two-hour
+permissions:
+  contents: read
+concurrency:
+  group: service-soak-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  soak:
+    name: Linux CPU sustained TLS deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'two-hour')) && 150 || 15 }}
+    env:
+      SPECPILOT_CI_ROOT: ci-results/service-soak
+      SPECPILOT_SOAK_ARTIFACT: service-soak-${{ github.run_id }}-${{ github.run_attempt }}
+      PYTHONUNBUFFERED: '1'
+      HF_HUB_OFFLINE: '1'
+      TRANSFORMERS_OFFLINE: '1'
+      HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+      CUDA_VISIBLE_DEVICES: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Select the fixed acceptance mode
+        id: mode
+        env:
+          SPECPILOT_EVENT_NAME: ${{ github.event_name }}
+          SPECPILOT_REQUESTED_MODE: ${{ inputs.mode || 'rehearsal' }}
+        run: |
+          case "$SPECPILOT_EVENT_NAME" in
+            pull_request) SPECPILOT_SOAK_MODE=rehearsal ;;
+            push) SPECPILOT_SOAK_MODE=two-hour ;;
+            workflow_dispatch)
+              case "$SPECPILOT_REQUESTED_MODE" in
+                rehearsal|two-hour) SPECPILOT_SOAK_MODE="$SPECPILOT_REQUESTED_MODE" ;;
+                *) echo 'Unsupported acceptance mode.' >&2; exit 2 ;;
+              esac ;;
+            *) echo 'Unsupported workflow event.' >&2; exit 2 ;;
+          esac
+          printf 'mode=%s\n' "$SPECPILOT_SOAK_MODE" >> "$GITHUB_OUTPUT"
+      - name: Check duration, resource and evidence failure boundaries
+        run: |
+          python -m unittest tests.test_service_soak tests.test_service_soak_acceptance tests.test_service_soak_workflow -v
+      - name: Build and exercise the actual deployment for the selected duration
+        id: acceptance
+        env:
+          SPECPILOT_SOAK_MODE: ${{ steps.mode.outputs.mode }}
+        run: |
+          python scripts/validate_service_soak.py \
+            --output-dir "$SPECPILOT_CI_ROOT" --mode "$SPECPILOT_SOAK_MODE"
+      - name: Verify the completed privacy scan, bounds and artifact hashes
+        id: privacy
+        if: always()
+        run: |
+          python scripts/validate_service_soak.py \
+            --verify-artifacts "$SPECPILOT_CI_ROOT"
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Retain sanitized evidence for this execution
+        if: ${{ always() && steps.privacy.outputs.upload == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SPECPILOT_SOAK_ARTIFACT }}
+          path: ${{ env.SPECPILOT_CI_ROOT }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Describe the measured scope
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'TEXT'
+          ## Service sustained operation acceptance
+          Pull requests run a fixed 180-second rehearsal. A push to an
+          acceptance/service-soak-* branch runs the fixed 7,200-second acceptance;
+          manual dispatch must explicitly select one of those modes. Build,
+          image pulls, startup and final artifact audit are outside the measured
+          load interval. A short rehearsal cannot attest a two-hour result.
+
+          The job builds the actual service image and starts the owned TLS,
+          Prometheus and Grafana deployment with a synthetic CPU HTTP/SSE
+          upstream. Sustained verified TLS generation, recurring stream faults,
+          gateway restarts, complete capture reconciliation and independent
+          resource samples are required. Resource comparisons keep process
+          lifetimes separate. Their declared limits are an engineering
+          acceptance envelope, not a proof that no leak can exist.
+
+          Read the retained service_soak_validation.json for the measured
+          duration, counters, resource findings and final outcome. This static
+          workflow description does not assert that acceptance passed. A failed,
+          interrupted or shorter execution cannot become a two-hour pass.
+
+          Only bounded reports, body-free captures, public provisioning and
+          scanned operational evidence may be uploaded. Credentials, TLS keys,
+          private configuration and raw process output remain outside the
+          artifact. A separate completed-scan and hash verification step gates
+          the 14-day upload; sanitized failure evidence does not turn a failed
+          validator into a successful job.
+
+          This is CPU service operation evidence. It does not download model
+          weights, run SGLang or a GPU, qualify inference throughput, test alert
+          notification delivery, expose a public service or certify production
+          readiness. Existing frozen engine dependencies remain unchanged.
+          TEXT

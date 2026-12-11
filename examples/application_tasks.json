@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "model": "specpilot-model",
+  "max_concurrency": 2,
+  "documents": [
+    {
+      "id": "request-limits",
+      "text": "SpecPilot bounds active and queued requests globally and per tenant. An authenticated tenant whose admission capacity is full receives HTTP 429. Global overload receives HTTP 503. A rejected request is still a failed offered request in an application SLO report."
+    },
+    {
+      "id": "stream-contract",
+      "text": "The text-chat gateway supports system, user and assistant messages with string content. A complete response requires valid assistant content, a successful finish marker, requested usage and a framed [DONE]. Tool calls and image messages are outside this API subset."
+    },
+    {
+      "id": "application-evidence",
+      "text": "Application evidence contains local request and tenant aliases, the fixed arrival schedule and body-free protocol observations. Prompts, retrieved documents, response text and credentials remain outside the evidence. Closing an HTTP connection does not verify cancellation of GPU computation."
+    }
+  ],
+  "requests": [
+    {
+      "tenant": "developer",
+      "workload": "coding",
+      "arrival_s": 0,
+      "deadline_s": 30,
+      "max_tokens": 256,
+      "slo": {"ttft_s": 10, "gap_s": 5, "e2e_s": 30},
+      "input": {
+        "task": "Review this average function for empty input and suggest a minimal fix with tests. Return an explanation and code; do not execute code.",
+        "code": "def average(values):\n    return sum(values) / len(values)\n"
+      }
+    },
+    {
+      "tenant": "knowledge",
+      "workload": "rag",
+      "arrival_s": 0.25,
+      "deadline_s": 30,
+      "max_tokens": 256,
+      "slo": {"ttft_s": 10, "gap_s": 5, "e2e_s": 30},
+      "input": {
+        "question": "How are rejected requests counted in an application SLO report, and what response does a tenant get when its capacity is full?",
+        "top_k": 2
+      }
+    }
+  ]
+}

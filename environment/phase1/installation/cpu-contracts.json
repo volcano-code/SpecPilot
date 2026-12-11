@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "operation": "phase1_cpu_contracts_public_summary",
+  "repository": "volcano-code/SpecPilot",
+  "scope": "CPU and localhost software contracts, CLI subprocess contracts, and installed SpecPilot wheel validation only.",
+  "gpu_execution_verified": false,
+  "model_execution_verified": false,
+  "performance_claims_allowed": false,
+  "deployment_ready": false,
+  "workflow": {
+    "name": "CPU contracts",
+    "run_id": 47115527261,
+    "run_attempt": 1,
+    "url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527261",
+    "head_sha": "ee439f646055d9026c2b611358b5d20db4b9b5db",
+    "merge_sha": "5cadbfa9aaa576101e01574d3c1ce5d532ccf827",
+    "status": "completed",
+    "conclusion": "success"
+  },
+  "jobs": [
+    {
+      "python_version": "3.11.18",
+      "job_id": 144285367325,
+      "url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527261/job/144285367325",
+      "status": "completed",
+      "conclusion": "success",
+      "tests": {
+        "run": 721,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "expected_failures": 0,
+        "unexpected_successes": 0,
+        "passed": true
+      },
+      "cli": {
+        "commands_run": 28,
+        "commands_passed": 28,
+        "expected_rejections": 4,
+        "command_assertions": 132,
+        "artifact_assertions": 20,
+        "passed": true
+      },
+      "wheel": {
+        "file_name": "specpilot_infra-0.6.0.dev5-py3-none-any.whl",
+        "bytes": 228265,
+        "sha256": "0f5f14c3cde33dfccc6350044c98c8bafa42c936c89121a1d2aea43aff87bfc1",
+        "checks": 12,
+        "all_check_exit_codes_zero": true,
+        "source_files_matched": 42,
+        "passed": true
+      },
+      "artifact": {
+        "id": 15725871453,
+        "name": "cpu-python-3.11-47115527261-1",
+        "sha256": "d110f579a105f5d6396cec48640d6dde41e3a2882f83977d5df7d8541ba4c7c8",
+        "url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527261/artifacts/15725871453"
+      }
+    },
+    {
+      "python_version": "3.12.16",
+      "job_id": 144285366690,
+      "url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527261/job/144285366690",
+      "status": "completed",
+      "conclusion": "success",
+      "tests": {
+        "run": 721,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0,
+        "expected_failures": 0,
+        "unexpected_successes": 0,
+        "passed": true
+      },
+      "cli": {
+        "commands_run": 28,
+        "commands_passed": 28,
+        "expected_rejections": 4,
+        "command_assertions": 132,
+        "artifact_assertions": 20,
+        "passed": true
+      },
+      "wheel": {
+        "file_name": "specpilot_infra-0.6.0.dev5-py3-none-any.whl",
+        "bytes": 228265,
+        "sha256": "a60fe0ee6cf63754581294dea51dd6dbdb5dd4333b7422a8577c11d01d1a28bb",
+        "checks": 12,
+        "all_check_exit_codes_zero": true,
+        "source_files_matched": 42,
+        "passed": true
+      },
+      "artifact": {
+        "id": 15726976465,
+        "name": "cpu-python-3.12-47115527261-1",
+        "sha256": "54e3162ddee7428ef700afd1efc6b8ba5305f52a2d888af3908ff7a8d37c963c",
+        "url": "https://github.com/volcano-code/SpecPilot/actions/runs/47115527261/artifacts/15726976465"
+      }
+    }
+  ]
+}

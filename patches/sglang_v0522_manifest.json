@@ -1,0 +1,18 @@
+{
+  "reference_version": "0.5.22",
+  "repository": "sgl-project/sglang",
+  "files": [
+    {
+      "path": "srt/speculative/eagle_worker_v2.py",
+      "original_sha256": "618bd38535abe53f779854dd4649081c58150594a0a99f6d3ef7e3a1a00bdeff",
+      "patched_sha256": "3e58f848cf06a785cd6f5750a05fb173a5d3e92088bf9d7c0d37d11707df7832",
+      "upstream_blob_sha": "2ddca4bc97c1d09a38a85c14bd4c0924c1e6c137"
+    },
+    {
+      "path": "srt/managers/scheduler.py",
+      "original_sha256": "ab23556739fc4a1a089da5d33f8cb925c14b7c68ae564294b5ed13d96b427c36",
+      "patched_sha256": "8db308e03fd8e6e3659dc329eadde6cd3a359eb64d4bee3f32883f573109050b",
+      "upstream_blob_sha": "79efa0bacc63b49c08540af6bcc644576e1b12a0"
+    }
+  ]
+}
