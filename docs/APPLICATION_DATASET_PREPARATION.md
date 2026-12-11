@@ -31,6 +31,20 @@ candidate paragraph. The earlier application lexical retriever remains available
 separately. This increment does not establish retrieval recall, answer accuracy
 or supporting-fact correctness, and it does not load all of Wikipedia.
 
+## Versioned answer format
+
+Dev16 preparations use **prompt builder v2**. Hotpot system instructions now
+require exactly `{"answer":"...","citations":[["d001",0]]}` with valid paragraph
+IDs and zero-based sentence references. That instruction is present before the
+complete chat input is tokenized and its budget is checked. It does not change
+which documents are supplied or expose gold labels.
+
+Existing builder v1 bundles remain valid for dataset inspection. Private output
+collection rejects the old free-form Hotpot prompt for the new fixed quality
+protocol; prepare a new bundle to update the prompt and remeasure its tokens.
+It never rewrites a prepared request at send time. HumanEval's prompt is unchanged.
+See [private output capture and quality scoring](APPLICATION_QUALITY.md).
+
 ## Source verification and limits
 
 Each source declaration has exactly these fields:
@@ -222,11 +236,17 @@ source snapshot's qualification.
 
 ## Next application gate
 
-The next increment is bounded **private model-output collection** tied to each
-planned request, followed by separately versioned content-quality evaluation.
-Code evaluation needs its own isolated executor and resource policy; QA and
-citation evaluation need frozen scoring rules and reference labels. The public
-service/SLO journals cannot reconstruct these scores because they omit text.
+Dev16 implements bounded **private model-output collection** tied to each
+planned request and a versioned offline Hotpot answer/support/joint scorer. The
+public service/SLO journals remain body-free; separate private captures supply
+text to the scorer. All offered QA requests stay in the denominator, including
+transport failures, truncation and invalid predictions. These rules are verified
+with software fixtures, not real model-generated answers.
+
+Code correctness is the next evaluation gate: it needs a separately isolated
+executor, resource policy and deterministic handling of generated Python. The
+current pipeline captures HumanEval outputs but never executes them or reports
+pass@1. Reference-citation matching does not establish semantic entailment.
 
 In parallel, bind the actual model, engine, tokenizer/template and host identity
 to the prepared workload, verify a small real-model run, and then execute

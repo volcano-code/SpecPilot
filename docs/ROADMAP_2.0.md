@@ -113,7 +113,8 @@ Do not describe upstream functionality as original SpecPilot work.
 - Dev12 adds [application clients and SLO accounting](APPLICATION_WORKLOADS.md): actual authenticated text-chat transport, coding-assistance and bounded local retrieval builders, private task plans, fixed arrivals, client queue expiry, body-free replay and all-offered per-tenant/workload reports. Its hosted deployment protocol reconciles client and gateway observations under overload and partial failures. This establishes client integration/accounting with synthetic responses, not model answer quality or an autonomous tool-calling agent.
 - Dev13 adds [paired application deployment comparisons](APPLICATION_COMPARISONS.md): frozen numeric treatment policies, one private workload snapshot, predeclared balanced run order, authenticated before/after admission observations, complete planned-pair replay and per-tenant/workload SLO regression gates. A hosted protocol switches actual immutable configurations for five matched pairs. Bootstrap uncertainty remains exploratory; application/server restart evidence does not establish reset model caches, GPU state or real-model performance.
 - Dev15 implements [private dataset adaptation](APPLICATION_DATASET_PREPARATION.md): strict source-hash verification for HumanEval+ and HotpotQA, separate labels, input-derived connected components across every source before splitting, source round-robin sampling before budget exclusions without replacements, and local chat-template token counts including generation framing and output reserve. Complete contexts are preserved; Hotpot is a distractor-reader workload rather than a call to the earlier lexical retriever. Private plan/labels/audit/manifest files are published together, and an empty eligible set retains diagnostics without a runnable plan. The real pinned 164-record HumanEval+ file and frozen Qwen tokenizer have independent source-to-plan and token-count checks. Official Hotpot retrieval returned HTTP 503; constructed Hotpot fixtures do not qualify the official full dataset.
-- Next application work: bounded private response capture correlated to planned requests; separately versioned code/QA/citation quality evaluation; actual model/engine/template identity binding and small real-model smoke before fixed-load comparisons. Code evaluation requires its own isolated executor; data preparation never executes dataset tests.
+- Dev16 implements [private output capture and quality replay](APPLICATION_QUALITY.md): a frozen dataset snapshot before HTTP, per-request output allowances reserved before arrival, strict private file/transport/text bindings, partial/cancelled outcome retention and versioned Hotpot answer/support/joint scoring over every offered QA request. Builder v2 requests strict JSON before token counting; legacy v1 validation remains supported. Real localhost fault/quality fixtures are independently checked. HumanEval responses are captured but not executed or called correct.
+- Next application work: a separately isolated, resource-bounded code evaluator with deterministic preparation of generated Python; actual model/engine/template identity binding and small real-model smoke before fixed-load quality/SLO comparisons. Keep code-evaluator process outcomes distinct from test failures and infrastructure failures. Official Hotpot full-file qualification and a bounded LongBench adapter remain pending.
 - Integrate one AI Coding/Agent app and one RAG workload.
 - Compare tuned native SGLang, target-only, fixed speculative action and native adaptive.
 - Optional vLLM comparison on matched hardware/workload; label cross-engine differences.
@@ -141,9 +142,11 @@ private source-pinned chat plans, separate evaluation labels, offline tokenizer
 counting, complete-source grouping and retained preparation manifests. Its
 `application dataset prepare` command consumes an explicit local recipe; raw
 downloads and the reference catalog are not direct `--tasks` inputs. The next
-application increment is private model-output collection, independently scored
-content quality and actual model-service identity binding. Model-quality,
-engine/GPU execution, public certificate
+application path now includes Dev16 private output collection and independently
+recomputed Hotpot reference metrics. All offered QA requests remain in the score
+denominator, including failures and truncation. The next increment is isolated
+code correctness evaluation and actual model-service identity binding. Real-model
+quality, engine/GPU execution, public certificate
 operations and external notification-delivery gates remain separate. The accepted
 dev11 two-hour result remains bound to its tested source revision; ordinary PRs
 run the bounded rehearsal and application/comparison/release gates.

@@ -242,6 +242,9 @@ identity contract; they are not covered by this same-image admission release.
 Dev15 now adapts local HumanEval+ and HotpotQA files into [private chat plans
 with separate evaluation labels](APPLICATION_DATASET_PREPARATION.md). Its
 source-pinned preparation and local chat-token counts do not qualify a serving
-engine. The next application gate is private response collection, versioned
-content-quality evaluation and binding the actual model/host/template to the
-prepared workload. Official Hotpot full-file qualification remains pending.
+engine. Dev16 adds [private response collection and fixed Hotpot quality
+scoring](APPLICATION_QUALITY.md), with every offered request retained in the
+denominator and actual HTTP software fixtures independently checked. The next
+application gates are isolated code correctness evaluation and binding the
+actual model/host/template to the prepared workload. Official Hotpot full-file
+qualification remains pending.

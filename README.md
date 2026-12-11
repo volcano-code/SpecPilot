@@ -6,7 +6,7 @@ SpecPilot combines reproducible serving experiments, observed-round cost models,
 
 ## Current state
 
-The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev15**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
+The recovered v0.5.0 source and its original 407-test suite are now included. Development continues as **0.6.0.dev16**. Phase 1 includes strict deployment profiles and a modern v0.5.23 Target-only adapter with local asset layout checks, process-owned endpoints, validated streaming responses, absolute HTTP deadlines and bounded process cleanup. CPU tests exercise real localhost servers and child processes.
 
 The [accepted cloud baseline](environment/phase1/README.md) resolved 207 packages, verified all 4,809 inventoried engine Python files and collected 19-file model metadata. The subsequent [installed-engine CPU qualification](environment/phase1/installation/README.md) passed on a real hosted runner: all 207 frozen packages installed, 77,460 hashed RECORD entries checked, 4,718 packaged Python files matched the pinned Git source, and eight native probes passed. One narrowly identified missing-driver diagnostic remains pending. Its dev5 software baseline passed 721 tests on each of Python 3.11 and 3.12. Real SM120 model execution remains pending.
 
@@ -32,6 +32,8 @@ The dev15 [private dataset preparation path](docs/APPLICATION_DATASET_PREPARATIO
 
 The real HumanEval+ file has been checked at its pinned SHA256: 164 records / 11,452,868 bytes. Its plans and label mappings were independently compared to the source, and a second load of the frozen Qwen tokenizer reproduced every selected chat-input count. The Hotpot adapter has separate constructed-schema fixture coverage; the official download returned HTTP 503, so no full official Hotpot dataset qualification is claimed. These are CPU data/tokenizer checks, with no model execution or content-quality result. The [download guide](docs/application_datasets.md) retains official sources, licenses and checksums; the [executable example](examples/application_dataset_humaneval.json) uses local paths under `/data/SpecPilot_Development`. LongBench v2 remains a later adapter.
 
+The dev16 [private output and quality path](docs/APPLICATION_QUALITY.md) freezes the complete prepared dataset before HTTP, captures bounded response text separately from public transport journals, and replays every offered request against its observed bytes and terminal. Partial streams, cancellation, output limits and length finishes remain visible. New Hotpot preparations use builder v2 with a strict JSON answer/citation instruction included before chat-token counting; old v1 bundles remain readable, while old free-form Hotpot prompts require new preparation before quality collection. The independent offline scorer computes fixed answer, supporting-fact and joint metrics over all offered Hotpot requests. Generated code remains inert and unscored. A hosted localhost HTTP/SSE campaign verifies correct, incorrect, malformed, truncated, failed and over-budget responses against an independent scoring implementation; these are software fixtures, not model-accuracy measurements.
+
 | Area | Implemented scope |
 | --- | --- |
 | Experiment tools | Deterministic arrival traces, actual HTTP/SSE benchmarking, reports, paired repeated-run comparison, correctness checks |
@@ -52,6 +54,7 @@ The real HumanEval+ file has been checked at its pinned SHA256: 164 records / 11
 | Application regression review | Predeclared paired deployment runs, complete request/run coverage, observed admission identity, group SLO floors and run-level uncertainty; no automatic deployment |
 | Configuration release | Comparison-bound candidate preparation, private immutable bindings, bounded switch/restore, observed per-tenant probes and independent outcome replay; fixed hosted Compose adapter |
 | Application dataset preparation | Hash-checked HumanEval+/HotpotQA adapters, all-source input/document grouping, frozen sample without replacements, offline chat token counting and private plan/label/audit bundles; official Hotpot full-file validation remains pending |
+| Private output and quality | Frozen dataset/transport/text bindings, bounded per-request private capture, cancellation replay, fixed all-offered Hotpot answer/support/joint scoring and private per-request reports; code correctness and real model identity remain pending |
 | Cloud validation | Python 3.11/3.12 CPU contracts, persistent success/failure fixtures, CLI validation, wheel install outside the source tree |
 | GPU validation | Manual legacy smoke workflow; modern adapter preflight and real RTX 5090 D model execution remain pending |
 
@@ -119,6 +122,7 @@ The two Phase 1 manifests are candidate identity contracts. The modern adapter c
 - [Configuration release, observed rollout and baseline recovery](docs/SERVICE_RELEASE.md)
 - [Application dataset downloads and evaluation boundaries](docs/application_datasets.md)
 - [Private raw-data adaptation, chat counting and split audits](docs/APPLICATION_DATASET_PREPARATION.md)
+- [Private response capture and independent quality scoring](docs/APPLICATION_QUALITY.md)
 - [Phase 1 implementation and CLI contracts](docs/compatibility_contracts.md)
 - [Modern Target-only launch adapter and evidence contract](docs/PHASE1_TARGET_ONLY_ADAPTER.md)
 - [Pinned upstream decisions and outstanding gates](docs/PHASE1_COMPATIBILITY_DECISIONS.md)

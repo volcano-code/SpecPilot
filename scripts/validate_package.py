@@ -100,6 +100,9 @@ def main() -> int:
                 ["-m", "specpilot", "application", "run", "--help"],
                 ["-m", "specpilot", "application", "dataset", "prepare", "--help"],
                 ["-m", "specpilot", "application", "dataset", "validate", "--help"],
+                ["-m", "specpilot", "application", "outputs", "collect", "--help"],
+                ["-m", "specpilot", "application", "outputs", "report", "--help"],
+                ["-m", "specpilot", "application", "quality", "report", "--help"],
                 ["-m", "specpilot", "application", "prepare", "--tasks",
                  str(ROOT / "examples/application_tasks.json"), "--output", str(Path(scratch) / "application-plan.json")],
                 ["-m", "specpilot", "application", "validate", "--plan", str(Path(scratch) / "application-plan.json")],
@@ -124,6 +127,7 @@ def main() -> int:
                  "from specpilot import service_stack, service_monitoring, service_soak; "
                  "from specpilot import application, application_client, application_workload; "
                  "from specpilot import application_dataset, application_sources, application_tokenizer; "
+                 "from specpilot import application_outputs, application_quality; "
                  "from specpilot import application_comparison, application_experiment, service_release; "
                  "from specpilot.integrations.sglang_patch import PATCH_ID; "
                  "print(json.dumps({'version':specpilot.__version__, 'module':specpilot.__file__, "
@@ -147,6 +151,8 @@ def main() -> int:
                  "service_monitoring.monitoring_files, service_soak.evaluate_soak, "
                  "application.run_application, application.replay_application_run, "
                  "application_client.ApplicationClient, application_workload.evaluate_application_run, "
+                 "application_outputs.collect_application_outputs, application_outputs.report_application_quality, "
+                 "application_quality.score_application_quality, "
                  "application_comparison.evaluate_application_comparison, "
                  "application_experiment.run_application_experiment, application_experiment.replay_application_experiment, "
                  "service_release.prepare_service_release, service_release.validate_service_release, "

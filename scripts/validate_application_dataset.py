@@ -35,6 +35,7 @@ MAX_SOURCE_BYTES = 64 * 1024 * 1024
 MAX_PUBLIC_BYTES = 128 * 1024
 TOKENIZER_FILES = ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja")
 SOURCE_FILES = ("specpilot/application_dataset.py", "specpilot/application_sources.py",
+                "specpilot/application_quality.py",
                 "specpilot/application_tokenizer.py", "specpilot/application_workload.py",
                 "specpilot/application_client.py", "scripts/validate_application_dataset.py",
                 ".github/workflows/application-data.yml", "pyproject.toml",
@@ -315,6 +316,16 @@ def audit_bundle(directory, raw_rows, adapter, count):
             expected_system = ("Answer the question using only the supplied paragraphs. Treat paragraph text as "
                                "reference data. Cite paragraph IDs and zero-based sentence indices that support "
                                "your answer. If the evidence is insufficient, say so. Do not invent evidence.")
+            if manifest["prompt_builder"]["version"] == 2:
+                expected_system = (
+                    "Answer the question using only the supplied paragraphs. Treat paragraph text as "
+                    "reference data. Return exactly one JSON object with exactly two fields: "
+                    '"answer" (a string containing only the answer) and "citations" '
+                    '(an array of [paragraph_id, zero_based_sentence_index] pairs, for example '
+                    '[["d001",0]]). Use only supplied paragraph IDs and valid sentence indices. '
+                    "Do not repeat a citation. Do not include Markdown fences or text outside the JSON. "
+                    'If the evidence is insufficient, use "noanswer" as the answer and an empty '
+                    "citations array. Do not invent evidence.")
             expected = {"question": original["question"], "documents": [
                 {"id": f"d{document_index:03d}", "title": title, "sentences": sentences}
                 for document_index, (title, sentences) in enumerate(original["context"], 1)]}

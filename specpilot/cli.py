@@ -98,6 +98,26 @@ def build_parser() -> argparse.ArgumentParser:
     application_dataset_validate = application_dataset_commands.add_parser("validate", help="Verify private bundle integrity, splits, budgets and label mapping without loading a tokenizer")
     application_dataset_validate.add_argument("--dataset", required=True)
     application_dataset_validate.add_argument("--allow-fixture", action="store_true")
+    application_outputs = application_commands.add_parser("outputs", help="Collect bounded private answers and replay their frozen input/transport bindings")
+    application_outputs_commands = application_outputs.add_subparsers(dest="application_outputs_command", required=True)
+    application_outputs_collect = application_outputs_commands.add_parser("collect", help="Capture model-service text into a new private dataset-bound directory")
+    application_outputs_collect.add_argument("--dataset", required=True)
+    application_outputs_collect.add_argument("--base-url", required=True)
+    application_outputs_collect.add_argument("--credentials-file", required=True)
+    application_outputs_collect.add_argument("--ca-file")
+    application_outputs_collect.add_argument("--output-dir", required=True)
+    application_outputs_collect.add_argument("--max-response-bytes", type=int, default=65536)
+    application_outputs_collect.add_argument("--max-total-response-bytes", type=int, default=8388608)
+    application_outputs_collect.add_argument("--allow-fixture", action="store_true")
+    application_outputs_report = application_outputs_commands.add_parser("report", help="Recompute private capture completeness and all-offered transport outcomes")
+    application_outputs_report.add_argument("--run-dir", required=True)
+    application_outputs_report.add_argument("--allow-fixture", action="store_true")
+    application_quality = application_commands.add_parser("quality", help="Recompute fixed answer/support scores from a verified private collection")
+    application_quality_commands = application_quality.add_subparsers(dest="application_quality_command", required=True)
+    application_quality_report = application_quality_commands.add_parser("report", help="Score Hotpot JSON answers over all offered requests; coding remains unscored")
+    application_quality_report.add_argument("--run-dir", required=True)
+    application_quality_report.add_argument("--private-output", help="Optional new private JSON score file outside the sealed collection")
+    application_quality_report.add_argument("--allow-fixture", action="store_true")
     application_prepare = application_commands.add_parser("prepare", help="Build a private text-chat plan from coding tasks and a local document corpus")
     application_prepare.add_argument("--tasks", required=True, help="Private bounded task/corpus JSON")
     application_prepare.add_argument("--output", required=True, help="New private plan file; never replaces an existing file")
@@ -489,6 +509,29 @@ def _run(args: argparse.Namespace) -> int:
                 result = validate_application_dataset(args.dataset, allow_fixture=args.allow_fixture)
             _emit(result)
             return 0 if result["plan_ready"] else 1
+        if args.application_command in {"outputs", "quality"}:
+            from .application_outputs import (collect_application_outputs,
+                replay_application_outputs, report_application_quality)
+            if args.application_command == "quality":
+                result = report_application_quality(args.run_dir, allow_fixture=args.allow_fixture,
+                                                     private_output=args.private_output)
+                _emit(result)
+                # A valid score report is descriptive, not an automatic quality
+                # promotion. No unconfigured accuracy threshold is invented.
+                return 0 if result["capture"]["run_completed"] else 1
+            if args.application_outputs_command == "collect":
+                import asyncio
+                from .application import load_application_credentials
+                result = asyncio.run(collect_application_outputs(args.dataset,
+                    base_url=args.base_url, credentials=load_application_credentials(args.credentials_file),
+                    output_dir=args.output_dir, ca_file=args.ca_file, allow_fixture=args.allow_fixture,
+                    limits={"max_response_bytes": args.max_response_bytes,
+                            "max_total_response_bytes": args.max_total_response_bytes}))
+            else:
+                result = replay_application_outputs(args.run_dir, allow_fixture=args.allow_fixture)
+            _emit(result)
+            return 0 if (result["run_completed"] and result["accounting_complete"]
+                         and result["captured_complete"] == result["offered"]) else 1
         if args.application_command == "experiment":
             from .application_experiment import (load_application_protocol, load_experiment_connections,
                 replay_application_experiment, run_application_experiment, validate_application_protocol)
@@ -920,6 +963,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         return _run(args)
     except (OSError, ValueError, TypeError, ImportError, RuntimeError) as exc:
+        if (getattr(args, "command", None) == "application"
+                and getattr(args, "application_command", None) in {"outputs", "quality"}):
+            reason = ("private_filesystem_operation_failed" if isinstance(exc, OSError) else
+                      "optional_service_dependencies_required" if isinstance(exc, ImportError) else
+                      "invalid_private_output_or_quality_evidence")
+            print("specpilot: " + reason, file=sys.stderr)
+            return 2
         print(f"specpilot: {exc}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:

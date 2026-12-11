@@ -56,6 +56,12 @@ def main() -> int:
             "software_contracts_in_suite": True,
             "official_data_and_frozen_tokenizer_qualification": "separate_application_data_workflow",
         },
+        "application_private_output_quality": {
+            "software_contracts_in_suite": True,
+            "independent_http_and_quality_campaign": "separate_application_quality_workflow",
+            "real_model_quality_measured": False,
+            "generated_code_executed": False,
+        },
         "sglang_source_reference": "v0.5.22",
         "source_patch_apply_revert_executed_on_fixture": True,
         "upstream_controller_executed_with_cpu_resources": True,
